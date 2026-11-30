@@ -2092,6 +2092,21 @@ function resizeLogo(file) {
     img.src = url;
   });
 }
+/* the "AI usage" card of Settings: what the AI used and about what it cost, per month. An ESTIMATE from the price tables of the app (the provider's console has the real bill). u = api_adminAiUsage */
+const AIU_NUM = n => Number(n || 0).toLocaleString('en-US');
+const AIU_USD = n => n === null || n === undefined ? 'no price' : n > 0 && n < 0.01 ? '<US$0.01' : 'US$' + Number(n).toFixed(2);
+function aiUsageHtml(u) {
+  const months = u && Array.isArray(u.months) ? u.months : [];
+  if (!months.length) return '<p class="muted" style="margin:8px 0 0">Nothing counted yet: every AI answer from now on (grading, role plays and web searches) is added here.</p>';
+  return months.map(m => '<div style="margin-top:14px"><b>' + esc(m.month) + (m.month === u.current ? ' (this month)' : '') + '</b> · about <b>' + esc(AIU_USD(m.usd)) + '</b>' + (m.partial ? '*' : '') + ' · ' + AIU_NUM(m.calls) + ' answers · ' + AIU_NUM(m.searches) + ' web searches' +
+    '<div class="rwrap" style="margin-top:6px"><table class="grid"><thead><tr><th>Use</th><th>AI · model</th><th>Answers</th><th>Tokens in / out</th><th>Searches</th><th>≈ Cost</th></tr></thead><tbody>' +
+    (m.rows || []).map(r => '<tr><td>' + (r.kind === 'grading' ? 'Grading and role plays' : 'Web search (Sourcing, Market Research)') + '</td><td>' + (r.provider === 'gemini' ? 'Gemini' : 'Claude') + ' · ' + esc(r.name) + '</td><td>' + AIU_NUM(r.calls) + '</td><td>' + AIU_NUM(r.inp) + ' / ' + AIU_NUM(r.out) + '</td><td>' + AIU_NUM(r.searches) + '</td><td>' + esc(AIU_USD(r.usd)) + (r.partial && r.usd !== null ? '*' : '') + '</td></tr>').join('') + '</tbody></table></div></div>').join('');
+}
+function aiUsageNote(u) {
+  const since = u && u.since ? new Date(u.since).toISOString().slice(0, 10) : '', t = u && u.today;
+  return 'Counted since ' + (since || 'the first AI answer after this update') + ' (older use is not in it). ' + (t ? 'AI searches used today: ' + AIU_NUM(t.used) + ' of the daily limit of ' + AIU_NUM(t.cap) + '. ' : '') +
+    'It is an estimate from the prices in this app (a Claude web search is US$0.01; the fee of a Gemini web search is not priced, marked *). The real bill is in the provider’s console: Claude Console → Cost, and Google AI Studio → Billing.';
+}
 async function renderSettings(body, live = () => true) {
   const c = await api.api_adminConfig(S.token); if (!live()) return;
   const br = await api.api_branding(); if (!live()) return;
@@ -2110,6 +2125,7 @@ async function renderSettings(body, live = () => true) {
     '<label for="sm">AI model (cost vs. quality)</label><select id="sm"><option value="' + esc(c.aiModel) + '">' + esc(c.aiModelLabel || c.aiModel) + '</option></select>' +
     '<p class="hint" id="smHint"></p>' +
     '<div id="serr" class="err hidden"></div><button class="btn primary" id="sbtn" style="margin-top:8px">Save settings</button></div>' +
+    '<div class="card" style="max-width:620px;margin-top:14px"><h3>AI usage <span class="hint" style="font-weight:400">(estimate)</span></h3><p class="hint" id="aiUseNote" style="margin:4px 0 0">Loading…</p><div id="aiUseBody"></div><button class="btn sm" id="aiUseRef" style="margin-top:10px">Refresh</button></div>' +
     '<div class="card" style="max-width:620px;margin-top:14px"><h3>Change admin password</h3>' +
     '<label for="pw0">Current password</label><input id="pw0" type="password" autocomplete="current-password">' +
     '<label for="pw1">New password</label><input id="pw1" type="password" autocomplete="new-password">' +
@@ -2163,6 +2179,17 @@ async function renderSettings(body, live = () => true) {
   ['#sk', '#sg'].forEach(s => { $(s).addEventListener('input', () => provHint($('#sp').value)); });
   ['#skDel', '#sgDel'].forEach(s => { const e = $(s); if (e) e.addEventListener('change', () => provHint($('#sp').value)); });
   loadModels();
+  let useSeq = 0;   // the "AI usage" card loads on its own (the page does not wait for it); a newer load or another page drops an older answer
+  const loadUsage = async () => {
+    const note = $('#aiUseNote'), box = $('#aiUseBody'), my = ++useSeq; if (!note || !box) return;
+    note.textContent = 'Loading…';
+    let u = null, error = '';
+    try { u = await api.api_adminAiUsage(S.token); } catch (e) { if (isSessionErr(e)) return sessionLost(); error = /unknown function|not a function|undefined/i.test(String(e && e.message)) ? 'The server does not have the AI usage yet: publish the new version of the backend.' : (e && e.message) || 'Could not load the AI usage.'; }
+    if (!live() || my !== useSeq || !$('#aiUseBody')) return;
+    if (error) { note.textContent = error; box.innerHTML = ''; return; }
+    note.textContent = aiUsageNote(u); box.innerHTML = aiUsageHtml(u);
+  };
+  $('#aiUseRef').onclick = loadUsage; loadUsage();
   $('#logoFile').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const d = await resizeLogo(f); await api.api_adminSetLogo(S.token, d); $('#logoPrev').innerHTML = '<img src="' + d + '" style="max-width:100%;max-height:100%">'; applyBranding(d); try { localStorage.setItem('gc_logo', d); } catch (x) {} toast('Logo updated'); }
@@ -7828,7 +7855,26 @@ function mrAiStr(v, n) { return String(v == null ? '' : v).replace(/[\u0000-\u00
 /* the languages asked for: a list (or a comma separated text), cleaned, no repeats, at most 5 */
 function mrAiLangs(v) { const arr = Array.isArray(v) ? v : String(v == null ? '' : v).split(/\s*[,;]\s*/), out = []; arr.forEach(x => { const t = mrAiStr(x, 40); if (t && out.length < MR_AI_LANG_MAX && !out.some(y => mrNorm(y) === mrNorm(t))) out.push(t); }); return out; }
 function mrAiKindLabel(k) { const x = MR_AI_KINDS.find(y => y[0] === k); return x ? x[1] : ''; }
-function mrAiProviderName(p) { p = String(p || '').toLowerCase(); return p === 'gemini' ? 'Gemini' : p === 'anthropic' || p === 'claude' ? 'Claude' : ''; }
+function mrAiProviderName(p) { p = String(p || '').toLowerCase(); return p === 'gemini' ? 'Gemini' : p === 'anthropic' || p === 'claude' ? 'Claude' : p === 'both' ? 'Claude + Gemini' : ''; }
+/* the AI engines of the finder: [key, name]. "Both" (Claude and Gemini, two searches per place) is offered when both keys are saved. info = what api_mrPorts said ({ai_engines: {anthropic, gemini}, ai_engine: the saved default}) */
+const MR_AI_ENGINES = [['anthropic', 'Claude'], ['gemini', 'Gemini']];
+function mrAiEngineList(info) { const e = (info && info.ai_engines) || {}, one = MR_AI_ENGINES.filter(x => e[x[0]] === true); return one.length > 1 ? one.concat([['both', 'Both']]) : one; }
+/* the engine the control shows: the person's choice when it is offered, else the saved default when offered, else the first one ('' when none is known) */
+function mrAiEngineCur(info, chosen) { const av = mrAiEngineList(info); if (!av.length) return ''; if (av.some(x => x[0] === chosen)) return chosen; const d = info && info.ai_engine; return av.some(x => x[0] === d) ? d : av[0][0]; }
+/* the engine sent with a request: only when there is a real choice (both keys saved); with one key nothing is sent and the server uses it */
+function mrAiEngineSend(info, chosen) { return mrAiEngineList(info).length > 2 ? mrAiEngineCur(info, chosen) : ''; }
+/* searches per place: 2 when "Both" is the engine */
+function mrAiEnginePer(info, chosen) { return mrAiEngineSend(info, chosen) === 'both' ? 2 : 1; }
+function mrAiEngineHtml(info, chosen) {
+  if (mrAiEngineList(info).length < 3) return '';   // one key only: nothing to choose
+  const cur = mrAiEngineCur(info, chosen);
+  return '<div class="full"><label id="mrAiEl">Search with <span class="hint">(Both searches every place twice, once with each AI, and shows one card per provider; it uses two searches per place)</span></label><div class="src-seg" id="mrAiEng" role="radiogroup" aria-labelledby="mrAiEl">' +
+    mrAiEngineList(info).map(x => '<button type="button" role="radio" aria-checked="' + (x[0] === cur) + '" data-eng="' + x[0] + '">' + esc(x[1]) + '</button>').join('') + '</div></div>';
+}
+/* the engines that found a provider (only an answer of "Both" says it): ['Claude', 'Gemini'] without repeats */
+function mrAiFoundBy(v) { const out = []; (Array.isArray(v) ? v : []).forEach(x => { const n = mrAiProviderName(x); if (n && n !== 'Claude + Gemini' && out.indexOf(n) < 0) out.push(n); }); return out; }
+/* a chip for the card: both engines found it, or only one did (nothing when the search used one engine) */
+function mrAiFoundChip(c) { const f = c && c.found_by || []; return f.length > 1 ? ' <span class="chip ok" title="Claude and Gemini both found this provider on their own">Found by both</span>' : f.length === 1 ? ' <span class="chip" title="Only this AI found this provider">' + esc(f[0]) + ' only</span>' : ''; }
 function mrHost(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
 /* a link to a public page: nothing at all (not even text) when the scheme is not http/https */
 function mrAiLink(u, text) { const s = mrSafeUrl(u); return s ? '<a href="' + esc(s) + '" target="_blank" rel="noopener noreferrer">' + esc(text || mrHost(s) || 'source') + ' ↗</a>' : ''; }
@@ -7867,7 +7913,7 @@ function mrAiClean(c) {
   out.url = mrSafeUrl(c.url); out.email = mrEmailOk(c.email) ? String(c.email).trim() : ''; out.phone = mrAiPhone(c.phone); out.contact_source = mrSafeUrl(c.contact_source);
   out.rates = (Array.isArray(c.rates) ? c.rates : []).slice(0, 20).map(mrAiRate).filter(Boolean);
   out.source_urls = (Array.isArray(c.source_urls) ? c.source_urls : []).map(mrSafeUrl).filter(Boolean).slice(0, 10);
-  out.vehicles = mrAiVehicles(c.vehicles); out.capacity_unknown = c.capacity_unknown === true;
+  out.vehicles = mrAiVehicles(c.vehicles); out.capacity_unknown = c.capacity_unknown === true; out.found_by = mrAiFoundBy(c.found_by);
   out.max_seats = mrAiSeats(c.max_seats) || out.vehicles.concat(out.rates).reduce((m, x) => Math.max(m, x.seats || 0), 0) || null;   // the server's figure, else the largest capacity listed
   return out;
 }
@@ -7922,7 +7968,7 @@ function mrAiCleanRates(r) {
   r = r || {}; const rem = Number(r.remaining_today);
   return { rates: (Array.isArray(r.rates) ? r.rates : []).slice(0, 20).map(x => Object.assign(mrAiRate(x) || {}, {})).filter(x => x.amount), source_urls: (Array.isArray(r.source_urls) ? r.source_urls : []).map(mrSafeUrl).filter(Boolean).slice(0, 10), warning: mrAiStr(r.warning, 300), remaining_today: r.remaining_today == null || r.remaining_today === '' || !isFinite(rem) ? null : Math.max(0, Math.floor(rem)), remaining_you: mrAiNum(r.remaining_you) };
 }
-function mrAiRunRates(call, guard, supplierKey) { return mrAiGuarded(guard, () => call('api_mrAiRates', { supplier_key: supplierKey }), mrAiCleanRates); }
+function mrAiRunRates(call, guard, supplierKey, engine) { return mrAiGuarded(guard, () => call('api_mrAiRates', engine ? { supplier_key: supplierKey, engine: engine } : { supplier_key: supplierKey }), mrAiCleanRates); }   // engine: the choice of the finder (Claude / Gemini / both), only when there is one
 /* "Add to suppliers" / "Add with rates": the candidate (already cleaned) plus the port, country and kind it was found for */
 function mrAiAddPayload(c, f) {
   const p = (f && f.port) || {};
@@ -7965,7 +8011,7 @@ const mrAiVehicleText = v => (v.type || 'vehicle') + (v.seats ? ' · ' + v.seats
 /* s = {added: the saved supplier or undefined, adding: bool} */
 function mrAiCardHtml(c, s) {
   s = s || {}; const ent = MR_AI_ENTITY[c.entity] || MR_AI_ENTITY.unknown, conf = MR_AI_CONF[c.confidence] || MR_AI_CONF.low;
-  const head = '<div class="mr-ai-h"><b>' + esc(c.name) + '</b> <span class="chip ' + ent[1] + '">' + ent[0] + '</span>' + (c.role ? ' <span class="chip info mr-role" title="Role">' + esc(mrAiRoleLabel(c.role)) + '</span>' : '') + (c.category ? ' <span class="chip" title="' + esc(c.category) + '">' + esc(mrCatLabel(c.category)) + '</span>' : '') + (c.blocked ? '' : ' <span class="chip ' + conf[1] + '">' + conf[0] + '</span>' + mrAiCapChip(c)) + '</div>';
+  const head = '<div class="mr-ai-h"><b>' + esc(c.name) + '</b> <span class="chip ' + ent[1] + '">' + ent[0] + '</span>' + (c.role ? ' <span class="chip info mr-role" title="Role">' + esc(mrAiRoleLabel(c.role)) + '</span>' : '') + (c.category ? ' <span class="chip" title="' + esc(c.category) + '">' + esc(mrCatLabel(c.category)) + '</span>' : '') + (c.blocked ? '' : ' <span class="chip ' + conf[1] + '">' + conf[0] + '</span>' + mrAiCapChip(c) + mrAiFoundChip(c)) + '</div>';
   if (c.blocked) return '<div class="mr-ai-card blocked" data-ck="' + esc(c._k) + '" tabindex="-1" aria-disabled="true">' + head + '<p class="mr-ai-why"><span class="chip bad">Do not contact</span> This name or contact is on the do-not-contact list: no contact details or rates are shown and it cannot be added.</p></div>';
   const src = mrAiLink(c.contact_source, 'source') || '<small class="muted">(not verified: no source page)</small>', lines = [];
   if (c.url) lines.push('<div>Web: ' + mrAiLink(c.url, mrHost(c.url) || c.url) + '</div>');
@@ -8154,7 +8200,14 @@ function mrInferCountry(ports, name) {
 /* the key of a place once its country is known: "Rome" and "Rome, Italy" are one place (catalogue = a port page that knows the country of a bare name) */
 function mrPlaceKeyIn(p, catalog) { const r = mrPlaceReq(p), c = mrNorm(r.country) || mrInferCountry(catalog, r.port); return mrNorm(r.port) + '|' + c; }
 function mrAiNeeded(places, catalog) { const seen = {}; let n = 0; (places || []).forEach(p => { const k = mrPlaceKeyIn(p, catalog); if (k !== '|' && !seen[k]) { seen[k] = 1; n++; } }); return n; }
-function mrAiCost(n, left) {
+function mrAiCost(n, left, per) {
+  if (per === 2) {   // "Both" engines: every place is searched twice (Claude and Gemini), two bookings per place; the places still go 5 at a time
+    const places = Math.max(0, Math.floor(Number(n) || 0)), k = places * 2, known2 = left !== null && left !== undefined && left !== '' && isFinite(Number(left)), m2 = known2 ? Math.max(0, Math.floor(Number(left))) : null;
+    if (!places) return { n: 0, left: m2, block: false, line: 'Add at least one place', text: 'With Both, every place is searched twice (Claude and Gemini): two AI searches for each place.', msg: '' };
+    const line2 = k + ' searches needed (2 per place)' + (known2 ? ' · ' + m2 + ' left today' : '');
+    if (known2 && k > m2) return { n: k, left: m2, block: true, line: line2, text: '', msg: 'Not enough AI searches left today: this needs ' + k + ' (2 per place, Claude and Gemini) but only ' + m2 + (m2 === 1 ? ' is' : ' are') + ' left. Remove places, search with one AI, or try again tomorrow.' };
+    return { n: k, left: m2, block: false, line: line2, text: 'This will use ' + k + (known2 ? ' of your ' + m2 + ' AI searches left today' : ' AI searches') + ' (two per place: Claude and Gemini, all the roles together).' + (places > MR_AI_BATCH ? ' The places go ' + MR_AI_BATCH + ' at a time, one batch after the other.' : ''), msg: '' };
+  }
   n = Math.max(0, Math.floor(Number(n) || 0)); const known = left !== null && left !== undefined && left !== '' && isFinite(Number(left)), m = known ? Math.max(0, Math.floor(Number(left))) : null, s = n === 1 ? '' : 'es';
   if (!n) return { n: 0, left: m, block: false, line: 'Add at least one place', text: 'One AI search is used for each place, with all the roles in the same request.', msg: '' };
   const line = n + ' search' + s + ' needed' + (known ? ' · ' + m + ' left today' : '');
@@ -8186,7 +8239,8 @@ function mrAiRequest(f) {
   if (roles.length > MR_AI_ROLE_MAX) return { error: 'Up to ' + MR_AI_ROLE_MAX + ' roles per search.' };
   const langs = mrAiLangs(f.lang);   // one language (or none) is sent as text, several as a list (at most 5)
   const ms = mrAiMinSeatsClean(f.minSeats); if (ms.error) return { error: ms.error };
-  return { req: Object.assign({ places: places, roles: roles, lang: langs.length > 1 ? langs : (langs[0] || '') }, ms.n ? { min_seats: ms.n } : {}) };
+  const eng = f.engine === 'anthropic' || f.engine === 'gemini' || f.engine === 'both' ? f.engine : '';   // the engine is sent only when the person can choose one (both keys saved)
+  return { req: Object.assign({ places: places, roles: roles, lang: langs.length > 1 ? langs : (langs[0] || '') }, ms.n ? { min_seats: ms.n } : {}, eng ? { engine: eng } : {}) };
 }
 /* ---------- Excel: the sheets of the Market Research workbooks (sheets for xlsxBuild) ---------- */
 const MR_XLSX_SAMPLE_CAP = 5000, MR_XLSX_SUP_CAP = 5000, MR_XLSX_PAGE = 300;
@@ -8272,13 +8326,13 @@ function mrAiResultSheets(res, rf) {
         email: nc ? '' : c.email, phone: nc ? '' : c.phone, web: nc ? '' : c.url, languages: nc ? '' : (c.languages || []).map(mrLangOne).filter(Boolean).join(', '),
         vehicles: nc ? '' : (c.vehicles || []).map(mrAiVehicleText).join('; '), maxSeats: nc ? '' : c.max_seats || '', capacity: nc ? '' : c.capacity_unknown ? 'Not published' : '',
         rates: rs.map(r => r.currency + ' ' + r.amount + (r.unit ? ' ' + r.unit : '') + (r.service ? ' (' + r.service + ')' : '')).join(' · '), svc: rs.filter(r => !r.consumer_price).length,
-        contact: nc ? '' : c.contact_source, sources: nc ? '' : (c.source_urls || []).join('\n'), notes: nc ? '' : c.notes, exists: yes(c.exists), blocked: yes(nc) });
+        contact: nc ? '' : c.contact_source, sources: nc ? '' : (c.source_urls || []).join('\n'), notes: nc ? '' : c.notes, exists: yes(c.exists), blocked: yes(nc), foundBy: nc ? '' : (c.found_by || []).length > 1 ? 'Both' : (c.found_by || [])[0] || '' });
       rs.forEach(r => rates.push({ port: port, country: country, name: c.name, currency: r.currency, amount: r.amount, unit: r.unit, seats: r.seats || '', service: r.service, kind: r.consumer_price ? 'Tour / ticket price (not a service rate)' : 'Service rate', note: r.note, source: r.source_url }));
     });
   });
   const sheets = [{ name: 'AI results', columns: [{ key: 'port', header: 'Place', width: 22 }, { key: 'country', header: 'Country' }, { key: 'role', header: 'Role', width: 18 }, { key: 'name', header: 'Name', width: 30 }, { key: 'entity', header: 'Company / individual' }, { key: 'category', header: 'Category', width: 20 }, { key: 'confidence', header: 'Confidence', width: 16 },
     { key: 'email', header: 'Email', width: 28 }, { key: 'phone', header: 'Phone', width: 18 }, { key: 'web', header: 'Website', type: 'url', width: 32 }, { key: 'languages', header: 'Languages', width: 20 }, { key: 'vehicles', header: 'Vehicles (type · seats)', width: 36, wrap: true }, { key: 'maxSeats', header: 'Largest capacity (seats)', type: 'number', fmt: 'int' }, { key: 'capacity', header: 'Capacity' }, { key: 'rates', header: 'Published rates', width: 40, wrap: true }, { key: 'svc', header: 'Service rates', type: 'number', fmt: 'int' },
-    { key: 'contact', header: 'Where the contact was found', type: 'url', width: 32 }, { key: 'sources', header: 'Sources', width: 40, wrap: true }, { key: 'notes', header: 'Notes', width: 40, wrap: true }, { key: 'exists', header: 'Already in suppliers' }, { key: 'blocked', header: 'Do not contact' }], rows: rows }];
+    { key: 'contact', header: 'Where the contact was found', type: 'url', width: 32 }, { key: 'sources', header: 'Sources', width: 40, wrap: true }, { key: 'notes', header: 'Notes', width: 40, wrap: true }, { key: 'exists', header: 'Already in suppliers' }, { key: 'blocked', header: 'Do not contact' }].concat(rows.some(r => r.foundBy) ? [{ key: 'foundBy', header: 'Found by (Claude / Gemini / Both)', width: 20 }] : []), rows: rows }];   // only an answer of "Both" says which AI found each provider
   if (rates.length) sheets.push({ name: 'Published rates', columns: [{ key: 'port', header: 'Place', width: 22 }, { key: 'country', header: 'Country' }, { key: 'name', header: 'Supplier', width: 30 }, { key: 'kind', header: 'Kind', width: 30 }, { key: 'currency', header: 'Currency' }, { key: 'amount', header: 'Amount', type: 'number', fmt: 'dec2' }, { key: 'unit', header: 'Unit', width: 20 }, { key: 'seats', header: 'Seats', type: 'number', fmt: 'int' }, { key: 'service', header: 'Service', width: 26 }, { key: 'note', header: 'Note', width: 40, wrap: true }, { key: 'source', header: 'Source link', type: 'url', width: 32 }], rows: rates });
   sheets.push({ name: 'Search', columns: [{ key: 'place', header: 'Place', width: 26 }, { key: 'found', header: 'Results', type: 'number', fmt: 'int' }, { key: 'provider', header: 'Searched with' }, { key: 'when', header: 'Searched on' }, { key: 'roles', header: 'Roles asked', width: 40, wrap: true }, { key: 'langs', header: 'Languages asked', width: 24 }, { key: 'minSeats', header: 'Minimum seats asked', type: 'number', fmt: 'int' }, { key: 'small', header: 'Left out (smaller vehicles)', type: 'number', fmt: 'int' }, { key: 'note', header: 'Note', width: 40, wrap: true }], rows: searches });
   return sheets;
@@ -8308,11 +8362,12 @@ function mrAiRolesInner(roles, custom) {
 }
 /* a = {places, roles, customRoles, lang, remaining (searches left today, or null when unknown)} */
 function mrAiFormHtml(a, comboHtml) {
-  a = a || {}; const cost = mrAiCost(mrAiNeeded(a.places, a.catalog), a.remaining);
+  a = a || {}; const cost = mrAiCost(mrAiNeeded(a.places, a.catalog), a.remaining, mrAiEnginePer(a.engines, a.engine));
   return '<div class="card mr-ai" id="mrAiCard"><div class="mr-sec-h" style="margin:0 0 6px"><h3>Find suppliers with AI</h3><button class="btn sm ghost" id="mrAiX" aria-label="Close the AI finder">✕ Close</button></div>' +
     '<p class="hint" style="margin:0 0 4px">The AI searches public web pages for providers in any city, port or region and shows whether each one is a company or an individual, its public contact and any published rate. Only the places, roles and languages are sent. It uses one AI search for each place (all the roles of a place go together). Nothing is saved or contacted until you press Add.</p>' +
     '<fieldset id="mrAiFs" style="border:0;margin:0;padding:0;min-width:0"><div class="mr-g2"><div class="full"><label for="mrAip">Places <span class="hint">(up to ' + MR_AI_PLACE_MAX + ': a port, a city, a region, anywhere in the world)</span></label><div id="mrAiPw">' + mrAiPlacesHtml(a.places) + '</div><div style="margin-top:6px">' + comboHtml + '</div></div>' +
     '<div class="full"><label id="mrAiRl">Roles <span class="hint">(pick one or several, or add your own)</span></label><div id="mrAiRw">' + mrAiRolesInner(a.roles, a.customRoles) + '</div></div>' +
+    mrAiEngineHtml(a.engines, a.engine) +
     '<div class="full"><label for="mrAiSeats">Minimum seats <span class="hint">(optional: for buses, vans or cars, for example 35 for a coach)</span></label><input id="mrAiSeats" type="number" inputmode="numeric" min="5" max="100" step="1" placeholder="e.g. 35" value="' + esc(a.minSeats || '') + '" style="max-width:160px"></div>' +
     '<div class="full"><label id="mrAiLl">Languages <span class="hint">(optional, up to ' + MR_AI_LANG_MAX + ')</span></label>' + mrAiLangsHtml(a.lang) + '</div></div></fieldset>' +
     '<div class="err hidden" id="mrAiE" role="alert"></div><div id="mrAiCostBox" style="margin-top:12px">' + mrAiCostHtml(cost) + '</div><div class="toolbar" style="margin:10px 0 0"><button class="btn primary" id="mrAiGo"' + (cost.block ? ' disabled' : '') + '>Find</button><span class="hint" id="mrAiRem"></span></div><div id="mrAiRes" style="margin-top:12px"></div></div>';
@@ -8371,7 +8426,7 @@ async function mrMyPassword() {
 }
 function mrState() { return ADM.mr || (ADM.mr = { tab: 'benchmark', run: 0, ports: null, portsInfo: null, port: null, bench: null, benchSeq: 0, services: null, cmpKey: '', cmpCache: {}, sup: { port: null, category: '', status: '', source: '', q: '', offset: 0, limit: 100 }, qp: null, ro: null, timer: 0 }); }
 /* the AI finder state lives with the page state (ADM.mr), so results survive a tab change; a call still running when the page is redrawn is cancelled (guard) */
-function mrAiState(st) { return st.ai || (st.ai = { open: false, places: [], roles: ['guide'], customRoles: [], lang: [], minSeats: '', prog: null, busy: false, err: '', res: null, resFor: null, remaining: null, added: {}, adding: {}, guard: mrAiLatest() }); }
+function mrAiState(st) { return st.ai || (st.ai = { open: false, places: [], roles: ['guide'], customRoles: [], lang: [], minSeats: '', engine: '', prog: null, busy: false, err: '', res: null, resFor: null, remaining: null, added: {}, adding: {}, guard: mrAiLatest() }); }
 const MR_STOP = { mrStop: true };
 /* every call: the session token first; a lost session ends the page work quietly (callers ignore MR_STOP) */
 async function mrApi(name, ...args) {
@@ -8396,7 +8451,7 @@ function mrOptHtml(p) { const meta = [p.city && !p.custom && !mrSamePort(p.city,
 
 async function mrLoadPorts(st, force) {
   if (st.ports && !force) return;
-  const r = await mrApi('api_mrPorts'); st.ports = Array.isArray(r.ports) ? r.ports : []; st.portsInfo = { updated_ms: r.updated_ms, counts: r.counts || {}, stale: !!r.stale, ai_left: r.ai_ready === false ? null : mrAiNum(r.ai_remaining) };   // ai_left: the AI searches THIS person can still start (the team cap, their hour and their day), also for people who never open Sourcing
+  const r = await mrApi('api_mrPorts'); st.ports = Array.isArray(r.ports) ? r.ports : []; st.portsInfo = { updated_ms: r.updated_ms, counts: r.counts || {}, stale: !!r.stale, ai_left: r.ai_ready === false ? null : mrAiNum(r.ai_remaining), ai_engines: r.ai_engines && typeof r.ai_engines === 'object' ? r.ai_engines : {}, ai_engine: typeof r.ai_engine === 'string' ? r.ai_engine : '' };   // ai_left: the AI searches THIS person can still start (the team cap, their hour and their day), also for people who never open Sourcing
   if (st.ai && !st.ai.busy) st.ai.remaining = null;   // a fresh figure from the server replaces the one kept from an older answer
 }
 
@@ -8687,7 +8742,7 @@ async function mrTabSuppliers(ctx) {
   };
   const aiLeft = () => mrAiLeft(A, ADM.cfg && ADM.cfg.search, st.portsInfo && st.portsInfo.ai_left);
   const aiDrawCost = () => {   // "N searches needed · M left today", and the Find button off when the day cannot pay for it
-    const c = mrAiCost(mrAiNeeded(A.places, st.ports), aiLeft()), h = $('#mrAiCostBox', aiBox); if (h) h.innerHTML = mrAiCostHtml(c);
+    const c = mrAiCost(mrAiNeeded(A.places, st.ports), aiLeft(), mrAiEnginePer(st.portsInfo, A.engine)), h = $('#mrAiCostBox', aiBox); if (h) h.innerHTML = mrAiCostHtml(c);
     const b = $('#mrAiGo', aiBox); if (b) b.disabled = A.busy || c.block; return c;
   };
   const aiDrawRes = () => {
@@ -8708,7 +8763,7 @@ async function mrTabSuppliers(ctx) {
     if (!A.open) { aiBox.innerHTML = ''; return; }
     if (!A.places.length && f.port) A.places = [f.port];
     A.customRoles = mrRolesLoad();   // the roles typed before in this browser (gc_mr_roles)
-    aiBox.innerHTML = mrAiFormHtml(Object.assign({}, A, { remaining: aiLeft(), catalog: st.ports }), mrComboHtml('mrAip', 'Add a place: type a port, city or region…', 'Add a place to search', ''));
+    aiBox.innerHTML = mrAiFormHtml(Object.assign({}, A, { remaining: aiLeft(), catalog: st.ports, engines: st.portsInfo }),mrComboHtml('mrAip', 'Add a place: type a port, city or region…', 'Add a place to search', ''));
     mrComboBind(aiBox, 'mrAip', Object.assign(mrComboFree(st), { multi: true, enterFirst: true, onPick: aiAddPlace, onClear: () => {}, current: () => null }));
     $('#mrAiPw', aiBox).onclick = e => {
       const x = e.target.closest('[data-plx]'); if (!x || A.busy) return; const i = +x.dataset.plx; A.places.splice(i, 1); aiPlacesDraw();
@@ -8740,6 +8795,11 @@ async function mrTabSuppliers(ctx) {
     };
     rw.onkeydown = e => { if (e.key === 'Enter' && e.target.id === 'mrAiRx') { e.preventDefault(); addRole(); } };
     const langSet = (v, focus) => { A.lang = mrAiLangs(v); const w = $('#mrAiLw', aiBox); if (w) w.innerHTML = mrAiLangsInner(A.lang); aiChanged(); const fo = focus && $(focus, aiBox); if (fo && fo.focus) fo.focus(); };   // a change of languages drops a search still running (like a change of places or roles)
+    const eg = $('#mrAiEng', aiBox);   // Claude / Gemini / Both (only when both keys are saved): a change drops an older answer and re-counts the searches needed
+    if (eg) eg.onclick = e => {
+      const b = e.target.closest('[data-eng]'); if (!b || A.busy) return; A.engine = b.dataset.eng;
+      Array.from(eg.querySelectorAll('[data-eng]')).forEach(x => x.setAttribute('aria-checked', String(x === b))); aiChanged();
+    };
     const sInp = $('#mrAiSeats', aiBox); if (sInp) sInp.oninput = e => { A.minSeats = e.target.value; aiChanged(); };   // a change of the minimum drops an older answer, like a change of places or roles
     aiBox.onpaste = e => {   // a pasted LIST of places (one per line, or separated by ";") becomes several places at once
       if (!e.target || e.target.id !== 'mrAip' || A.busy) return; const cd = e.clipboardData || window.clipboardData, parts = mrSplitPlaces(cd ? cd.getData('text') : ''); if (parts.length < 2) return;
@@ -8755,9 +8815,9 @@ async function mrTabSuppliers(ctx) {
   async function aiFind() {
     if (A.busy) return;
     const pend = $('#mrAip', aiBox); if (pend && pend.value.trim()) { const pp = mrPlaceFromText(st.ports, pend.value, srcAddCustom); pend.value = ''; if (pp) aiAddPlace(pp); }   // a place typed and not picked yet is added (the box keeps its text when the focus leaves it)
-    const chk = mrAiRequest({ places: A.places, roles: A.roles, lang: A.lang, minSeats: A.minSeats, catalog: st.ports }), e = $('#mrAiE', aiBox);
+    const chk = mrAiRequest({ places: A.places, roles: A.roles, lang: A.lang, minSeats: A.minSeats, engine: mrAiEngineSend(st.portsInfo, A.engine), catalog: st.ports }), e = $('#mrAiE', aiBox);
     if (chk.error) { e.textContent = chk.error; e.classList.remove('hidden'); return; }
-    const cost = mrAiCost(chk.req.places.length, aiLeft()); if (cost.block) { e.textContent = cost.msg; e.classList.remove('hidden'); return; } e.classList.add('hidden');
+    const cost = mrAiCost(chk.req.places.length, aiLeft(), mrAiEnginePer(st.portsInfo, A.engine)); if (cost.block) { e.textContent = cost.msg; e.classList.remove('hidden'); return; } e.classList.add('hidden');
     A.busy = true; A.err = ''; A.res = null; A.prog = null; aiDrawRes(); const sent = { places: A.places.slice(), roles: A.roles.slice(), minSeats: chk.req.min_seats || 0 };
     try {
       const out = await mrAiRunFindBatched(mrApi, A.guard, chk.req, p => { A.prog = p; aiDrawRes(); }); if (out.stale) return;   // a newer search (or other places / roles) replaced this one; more than 5 places go in batches of 5
@@ -8939,7 +8999,7 @@ async function mrSupplierModal(ctx, sup0, onChange) {
     if (cur.blocked) return toast('This supplier is on the do-not-contact list: no search.', 6000);
     R.busy = true; R.err = ''; R.res = null; R.done = {}; rDraw();
     try {
-      const out = await mrAiRunRates(mrApi, rg, cur.key); if (out.stale || !alive()) return; R.busy = false; R.res = out.res;
+      const out = await mrAiRunRates(mrApi, rg, cur.key, mrAiEngineSend(ctx.st.portsInfo, mrAiState(ctx.st).engine)); if (out.stale || !alive()) return; R.busy = false; R.res = out.res;
       const AS = mrAiState(ctx.st); if (mrAiNoteLeft(AS, out.res) && AS.draw) AS.draw();   // one shared "left today" figure: the finder panel follows
     }
     catch (x) { if (!alive()) return; R.busy = false; R.err = mrMsg(x); }
