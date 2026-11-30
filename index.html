@@ -7325,7 +7325,12 @@ window.addEventListener('hashchange', () => {
     '.mr-ai-rates h5{margin:6px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.mr-ai-rates ul{margin:0;padding-left:18px}.mr-ai-act{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.mr-ai-banner{margin:4px 0}' +
     '.mr-sug div.new{color:var(--brand);font-weight:600;justify-content:flex-start}.mr-cost{font-size:13.5px}.mr-cost.bad b{color:var(--bad)}.mr-ai-grp{display:flex;gap:10px;align-items:baseline;margin:14px 0 6px}.mr-ai-grp h4{margin:0;font-size:14px}.mr-ai-g+.mr-ai-g{margin-top:6px}.mr-role{max-width:100%}' +
     '.mr-rc{padding-right:6px}.mr-rc button{border:0;background:transparent;color:inherit;font:inherit;padding:0 3px;cursor:pointer}.mr-addrole{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}.mr-addrole input{flex:1 1 220px;min-width:0}' +
-    '.mr-near-h{margin:16px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}';
+    '.mr-near-h{margin:16px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}' +
+    '.mr-bar select{max-width:200px}.mr-capbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 2px 0}.mr-capchip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:3px 11px;font-size:12.5px;cursor:pointer}' +
+    '.mr-capchip b{color:var(--muted);font-weight:600;margin-left:3px}.mr-capchip:hover{border-color:var(--brand-2)}.mr-capchip.on{background:color-mix(in srgb,var(--brand-2) 16%,var(--panel));border-color:var(--brand-2);font-weight:700}' +
+    '.mr-sbs-chips{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px}.mr-sbs th.c,.mr-sbs td.c{text-align:right}.mr-sbs th small{display:block;color:var(--muted);font-weight:500;font-size:11.5px;text-transform:none;letter-spacing:0}' +
+    '.mr-sbs td.svc{min-width:200px;font-weight:600}.mr-sbs td.c{white-space:nowrap;font-variant-numeric:tabular-nums;cursor:pointer}.mr-sbs td.c.none{color:var(--muted);cursor:default}.mr-sbs td.c b{display:block}' +
+    '.mr-sbs td.c small{display:block;color:var(--muted);font-size:11.5px}.mr-sbs td.c small.g{color:var(--ok);font-weight:700}.mr-sbs td.low{background:var(--ok-bg)}.mr-sbs td.c:hover:not(.none){outline:1px solid var(--brand-2);outline-offset:-1px}.mr-sbs td.c:focus-visible{outline:2px solid var(--brand-2);outline-offset:-2px}';
   document.head.appendChild(s);
 })();
 
@@ -7483,7 +7488,7 @@ function mrBadge(vs) {
 }
 
 /* ---------- role / navigation ---------- */
-function mrTabsFor(role) { const t = [['benchmark', 'Benchmark'], ['suppliers', 'Suppliers'], ['quotes', 'Quotes']]; if (role === 'admin') t.push(['data', 'Data']); return t; }
+function mrTabsFor(role) { const t = [['benchmark', 'Benchmark'], ['compare', 'Side by side'], ['suppliers', 'Suppliers'], ['quotes', 'Quotes']]; if (role === 'admin') t.push(['data', 'Data']); return t; }
 /* Role views. ADMIN sees everything. PROCUREMENT sees only Market Research (the procurement team's tool). HR sees only the HR work: Overview, Candidates, Careers, Hiring,
    Invite candidate, Meetings, Sourcing, Outreach and the Test catalog (no Market Research, no Settings, no Team). Any other role sees nothing. */
 const MR_HR_TABS = ['dash', 'cands', 'careers', 'hiring', 'new', 'meetings', 'sourcing', 'outreach', 'catalog'];
@@ -8079,7 +8084,7 @@ const MR_SMP_LIMIT = 100;
 /* the request of one service at one port: the values exactly as the benchmark has them (exact: a blank filter only matches blanks) */
 function mrSamplesReq(port, s, o) {
   port = port || {}; s = s || {}; o = o || {};
-  return { port: port.port || port.city || '', country: port.country || '', category: s.category || '', subcat: s.subcat || '', unit: s.unit || '', lang: s.lang || '', leg: s.leg || '', exact: true, limit: o.limit || MR_SMP_LIMIT, offset: o.offset || 0 };
+  return Object.assign({ port: port.port || port.city || '', country: port.country || '', category: s.category || '', subcat: s.subcat || '', unit: s.unit || '', lang: s.lang || '', leg: s.leg || '', exact: true, limit: o.limit || MR_SMP_LIMIT, offset: o.offset || 0 }, mrCapOk(o.cap) ? { cap: o.cap } : {});   // cap: the rows of one capacity band only
 }
 function mrSamplesClean(r) {
   r = r || {}; const str = (v, n) => mrAiStr(v, n);
@@ -8146,7 +8151,7 @@ function mrPlaceFromLabel(text) {
 }
 function mrPlaceFromLoc(l) { const p = l ? mrPlaceFromLabel(l.label) : null; if (p && l.key) p.key = String(l.key); return p; }
 /* what every call sends for a place */
-function mrPlaceReq(p) { p = p || {}; return { port: String(p.port || p.city || ''), country: String(p.country || '') }; }
+function mrPlaceReq(p, cap) { p = p || {}; const r = { port: String(p.port || p.city || ''), country: String(p.country || '') }; if (mrCapOk(cap)) r.cap = cap; return r; }   // cap (optional): one capacity band, see MR_CAPS
 function mrPlaceKey(p) { const r = mrPlaceReq(p); return mrNorm(r.port) + '|' + mrNorm(r.country); }
 /* the suggestions for what was typed: catalogue ports first, then the places typed before, then "+ Use 'X' as a new place" when the text is not exactly one of them */
 function mrPlaceOptions(ports, customs, q, limit) {
@@ -8257,11 +8262,60 @@ async function mrSamplesAll(call, port, services, o) {
     }
     return seen;
   };
-  if (services && services.length && !o.all) { const per = Math.max(MR_XLSX_PAGE, Math.floor(cap / services.length)); for (const s of services) { total += await run(mrSamplesReq(port, s, {}), per); if (rows.length >= cap) break; } }
-  else total = await run({ port: port.port, country: port.country }, cap);
+  if (services && services.length && !o.all) { const per = Math.max(MR_XLSX_PAGE, Math.floor(cap / services.length)); for (const s of services) { total += await run(mrSamplesReq(port, s, { cap: o.band }), per); if (rows.length >= cap) break; } }
+  else total = await run(Object.assign({ port: port.port, country: port.country }, mrCapOk(o.band) ? { cap: o.band } : {}), cap);   // o.band: one capacity band only (o.cap is the row cap)
   return { rows: rows, total: total, truncated: total > rows.length };
 }
 function mrSvcMatchKey(s) { s = s || {}; return [s.category, s.subcat, s.unit, s.lang, s.leg].map(x => mrNa(x) ? '' : mrNorm(x)).join('|'); }
+/* ---------- benchmark by capacity (people) and ports side by side ---------- */
+const MR_CAPS = [['', 'All capacities'], ['1-8', 'Up to 8 pax'], ['9-16', '9–16 pax'], ['17-35', '17–35 pax'], ['36+', '36+ pax'], ['na', 'Capacity not published']];   // the bands of api_mrBenchmark (req.cap)
+const MR_SBS_MAX = 4;   // ports side by side
+const mrCapOk = k => (MR_CAPS.some(c => c[0] !== '' && c[0] === k) ? k : '');
+const mrCapLabel = k => (MR_CAPS.find(c => c[0] === mrCapOk(k)) || MR_CAPS[0])[1];
+const mrCapSelect = (id, cur) => '<select id="' + id + '" aria-label="Capacity (people)" title="Show only the rates for this number of people">' + MR_CAPS.map(c => '<option value="' + c[0] + '"' + (c[0] === mrCapOk(cur) ? ' selected' : '') + '>' + esc(c[1]) + '</option>').join('') + '</select>';
+/* the strip under a port summary when ONE capacity band is shown (answer b of api_mrBenchmark with cap): hop to another band (with how many individual rates it has) and what the figures are made of */
+function mrCapBarHtml(b) {
+  if (!b || !mrCapOk(b.cap)) return '';
+  const cnt = b.cap_counts || {}, chip = (k, label, n) => '<button type="button" class="mr-capchip' + (k === b.cap ? ' on' : '') + '" data-cap-set="' + k + '" aria-pressed="' + (k === b.cap) + '">' + esc(label) + (n === null ? '' : ' <b>' + mrThousands(n) + '</b>') + '</button>';
+  return '<div class="mr-capbar" role="group" aria-label="Capacity bands"><span class="mr-note">Capacity:</span>' + chip('', 'All', null) + MR_CAPS.filter(c => c[0]).map(c => chip(c[0], c[1], mrNum(cnt[c[0]]) || 0)).join('') + '</div>' +
+    '<p class="mr-note" role="status" style="margin:6px 2px 0">Showing <b>' + esc(mrCapLabel(b.cap)) + '</b> only: ' + mrThousands(mrNum(b.cap_n) || 0) + ' of the ' + mrThousands(mrNum(b.cap_total) || 0) + ' individual rates of this port. These figures are computed from those rates, so they can differ from the all-capacities view, which uses the full benchmark file.</p>';
+}
+/* % above the cheapest price of the row (null for the cheapest itself or when there is nothing to compare with) */
+function mrSbsDiff(v, min) { v = mrNum(v); min = mrNum(min); return v === null || min === null || !(min > 0) || v <= min ? null : Math.round((v / min - 1) * 100); }
+/* cols = [{p (the place), b (the api_mrBenchmark answer | null)}] -> the rows of the side-by-side table: one per service (the key of the single-port table, "N/A" and blank are the same), cells[j] = that port's service or null,
+   n = rates of the service over all ports, have = ports with a P50, min / max = cheapest / dearest P50, best = the cells [j] with the cheapest P50 (only when 2+ ports have a price).
+   o.every: only the services every port has. Services in more ports first, then the best documented, then by name. */
+function mrSbsBuild(cols, o) {
+  o = o || {}; cols = cols || []; const by = new Map(), rows = [];
+  cols.forEach((c, j) => {
+    const list = c && c.b && c.b.found && Array.isArray(c.b.services) ? c.b.services : [];
+    list.forEach(s => {
+      const k = mrSvcMatchKey(s); let r = by.get(k);
+      if (!r) { r = { key: k, s: s, cells: cols.map(() => null), n: 0 }; by.set(k, r); rows.push(r); }
+      if (!r.cells[j]) { r.cells[j] = s; r.n += Number(s.n) || 0; }
+    });
+  });
+  rows.forEach(r => {
+    const v = r.cells.map(s => (s ? mrNum(s.p50) : null)), have = v.filter(x => x !== null && x > 0);
+    r.have = have.length; r.min = have.length ? Math.min.apply(null, have) : null; r.max = have.length ? Math.max.apply(null, have) : null;
+    r.best = have.length > 1 ? v.map((x, j) => (x === r.min ? j : -1)).filter(j => j >= 0) : [];
+  });
+  const out = o.every ? rows.filter(r => r.have === cols.length) : rows;
+  return out.sort((a, b) => b.have - a.have || b.n - a.n || mrServiceLabel(a.s).localeCompare(mrServiceLabel(b.s)));
+}
+/* the Excel sheet of the side-by-side table (rows of mrSbsBuild): the service, the capacity asked, P25 / P50 / P75 / rates of every port, and which port is the cheapest */
+function mrSbsSheet(cols, rows, cap) {
+  const names = (cols || []).map(c => { const P = (c && c.b && c.b.port) || {}, p = (c && c.p) || {}, co = P.country || p.country || ''; return (P.port || mrPortLabel(p)) + (co ? ' (' + co + ')' : ''); });
+  const columns = [{ key: 'resource', header: 'Resource', width: 20 }, { key: 'vehicle', header: 'Vehicle', width: 18 }, { key: 'unit', header: 'Rate unit', width: 20 }, { key: 'leg', header: 'Transfer distance', width: 22 }, { key: 'lang', header: 'Language', width: 16 }, { key: 'capacity', header: 'Capacity (people)', width: 18 }];
+  const heads = { p25: 'P25 (USD)', p50: 'P50 (USD)', p75: 'P75 (USD)', n: 'Rates' };
+  names.forEach((nm, j) => ['p25', 'p50', 'p75', 'n'].forEach(k => columns.push({ key: k + j, header: nm + ' · ' + heads[k], type: 'number', fmt: k === 'n' ? 'int' : 'dec2' })));
+  columns.push({ key: 'cheapest', header: 'Cheapest port', width: 26 });
+  return { name: 'Side by side', columns: columns, rows: (rows || []).map(r => {
+    const o = { resource: mrCatLabel(r.s.category), vehicle: mrSubLabel(r.s.subcat), unit: mrUnitLabel(r.s.unit), leg: mrLegLabel(r.s.leg), lang: mrLangLabel(r.s.lang), capacity: mrCapLabel(cap) };
+    r.cells.forEach((s, j) => { o['p25' + j] = s ? mrNum(s.p25) : null; o['p50' + j] = s ? mrNum(s.p50) : null; o['p75' + j] = s ? mrNum(s.p75) : null; o['n' + j] = s ? mrNum(s.n) : null; });
+    o.cheapest = r.best.map(j => names[j]).join(' / '); return o;
+  }) };
+}
 const mrIso = ms => { const n = mrMs(ms); return n ? n : ''; };
 /* o = {P (port of api_mrBenchmark), p (the picked place), services (the rows exported), updated_ms, samples {rows,total,truncated} | null, suppliers [] | null, quotes [] | null} -> sheets */
 function mrBenchSheets(o) {
@@ -8274,6 +8328,7 @@ function mrBenchSheets(o) {
   rows: svcs.map(s => ({ port: port, city: P.city, country: country, type: mrTypeLabel(P.type), navieras: P.navieras, conf: mrLevelWord(P.conf), congestion: mrLevelWord(P.congestion), svc_t: P.svc_t, svc_g: P.svc_g,
     resource: mrCatLabel(s.category), vehicle: mrSubLabel(s.subcat), unit: mrUnitLabel(s.unit), leg: mrLegLabel(s.leg), lang: mrLangLabel(s.lang), category: mrNa(s.category) ? '' : s.category, subcat: mrNa(s.subcat) ? '' : s.subcat, unitRaw: mrNa(s.unit) ? '' : s.unit, legRaw: mrNa(s.leg) ? '' : s.leg, langRaw: mrNa(s.lang) ? '' : s.lang,
     n: mrNum(s.n), p25: mrNum(s.p25), p50: mrNum(s.p50), p75: mrNum(s.p75), hour: mrNum(s.hour_p50), updated: mrIso(s.updated_ms || o.updated_ms) })) };
+  if (o.cap) { bench.columns.splice(bench.columns.findIndex(c => c.key === 'lang') + 1, 0, { key: 'capacity', header: 'Capacity (people)', width: 18 }); bench.rows.forEach(r => { r.capacity = mrCapLabel(o.cap); }); }   // only when one capacity band is shown: its figures are not the all-capacities ones
   const sheets = [bench];
   if (o.samples && o.samples.rows.length) sheets.push(mrSampleSheet(o.samples.rows, { port: port, country: country }));
   if (o.suppliers && o.suppliers.length) sheets.push(mrSupplierSheet(o.suppliers));
@@ -8424,7 +8479,7 @@ async function mrMyPassword() {
   if (v.n !== v.r) return toast('The new passwords do not match.', 5000);
   try { await mrApi('api_mrChangePassword', v.c, v.n); toast('Password changed. Use the new one next time you sign in.', 5000); } catch (e) { mrFail(e); }
 }
-function mrState() { return ADM.mr || (ADM.mr = { tab: 'benchmark', run: 0, ports: null, portsInfo: null, port: null, bench: null, benchSeq: 0, services: null, cmpKey: '', cmpCache: {}, sup: { port: null, category: '', status: '', source: '', q: '', offset: 0, limit: 100 }, qp: null, ro: null, timer: 0 }); }
+function mrState() { return ADM.mr || (ADM.mr = { tab: 'benchmark', run: 0, ports: null, portsInfo: null, port: null, cap: '', bench: null, benchSeq: 0, services: null, cmpKey: '', cmpCache: {}, sup: { port: null, category: '', status: '', source: '', q: '', offset: 0, limit: 100 }, qp: null, ro: null, timer: 0 }); }
 /* the AI finder state lives with the page state (ADM.mr), so results survive a tab change; a call still running when the page is redrawn is cancelled (guard) */
 function mrAiState(st) { return st.ai || (st.ai = { open: false, places: [], roles: ['guide'], customRoles: [], lang: [], minSeats: '', engine: '', prog: null, busy: false, err: '', res: null, resFor: null, remaining: null, added: {}, adding: {}, guard: mrAiLatest() }); }
 const MR_STOP = { mrStop: true };
@@ -8519,7 +8574,7 @@ async function renderMarket(body, live = () => true) {
   if (keepTab) { const kb = $('#mrTabs [data-t="' + keepTab + '"]', body); if (kb && kb.focus) kb.focus(); }
   const ctx = { body, box: $('#mrBox', body), alive, st, live };
   try {
-    if (st.tab === 'suppliers') await mrTabSuppliers(ctx); else if (st.tab === 'quotes') await mrTabQuotes(ctx); else if (st.tab === 'data' && isAdminRole()) await mrTabData(ctx); else await mrTabBenchmark(ctx);
+    if (st.tab === 'compare') await mrTabSideBySide(ctx); else if (st.tab === 'suppliers') await mrTabSuppliers(ctx); else if (st.tab === 'quotes') await mrTabQuotes(ctx); else if (st.tab === 'data' && isAdminRole()) await mrTabData(ctx); else await mrTabBenchmark(ctx);
   } catch (e) { const m = mrMsg(e); if (m && alive()) ctx.box.innerHTML = mrErr(m); }
 }
 
@@ -8532,15 +8587,20 @@ async function mrTabBenchmark(ctx) {
     box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in the <b>Data</b> tab to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>';
     return;
   }
-  box.innerHTML = '<div class="toolbar mr-bar">' + mrComboHtml('mrPort', 'Type any port, city or place, for example Cartagena or Leticia…', 'Port or place', st.port ? mrPortLabel(st.port) : '') +
+  box.innerHTML = '<div class="toolbar mr-bar">' + mrComboHtml('mrPort', 'Type any port, city or place…', 'Port or place', st.port ? mrPortLabel(st.port) : '') +
+    mrCapSelect('mrCap', st.cap) + '<button type="button" class="btn sm" id="mrSbsGo" title="Put this port next to other ports">Compare ports</button>' +
     '<span class="hint" style="padding-top:9px">' + mrThousands(st.ports.length) + ' ports · ' + mrThousands(c.rates || 0) + ' rates' + (st.portsInfo.updated_ms ? ' · ' + esc(mrAgo(st.portsInfo.updated_ms).toLowerCase()) : '') + '</span></div><div id="mrBench"></div>';
   const host = $('#mrBench', box);
   const load = async p => {
     const seq = ++st.benchSeq; st.port = p; host.innerHTML = mrSpin('Loading ' + mrPortLabel(p) + '…');
-    let b; try { b = await mrApi('api_mrBenchmark', mrPlaceReq(p)); } catch (e) { if (alive() && seq === st.benchSeq) { const m = mrMsg(e); if (m) host.innerHTML = mrErr(m); } return; }
+    let b; try { b = await mrApi('api_mrBenchmark', mrPlaceReq(p, st.cap)); } catch (e) { if (alive() && seq === st.benchSeq) { const m = mrMsg(e); if (m) host.innerHTML = mrErr(m); } return; }
     if (!alive() || seq !== st.benchSeq) return; st.bench = b; mrDrawBench(ctx, host, p, b);
   };
   mrComboBind(box, 'mrPort', Object.assign(mrComboFree(st), { onPick: p => { load(p); }, onClear: () => {}, current: () => st.port }));
+  $('#mrCap', box).onchange = e => { st.cap = mrCapOk(e.target.value); if (st.port) load(st.port); };
+  $('#mrSbsGo', box).onclick = () => {   // the ports side by side start with this one and the capacity chosen here
+    const sb = mrSbsState(st); if (st.port && !sb.ports.some(q => mrPlaceKey(q) === mrPlaceKey(st.port))) sb.ports.unshift(st.port); sb.ports = sb.ports.slice(0, MR_SBS_MAX); sb.cap = st.cap; st.tab = 'compare'; renderMarket(ctx.body, ctx.live);
+  };
   if (st.port) return load(st.port);
   const pop = mrPopular(st.ports, 8);
   host.innerHTML = '<div class="card"><h3>Pick a port to see its rates</h3><p class="muted" style="margin:6px 0 0">Start typing a port or a city. Use ↑ ↓ and Enter, or click a suggestion. Ports with the most cruise lines calling:</p><div class="mr-pop">' +
@@ -8557,6 +8617,11 @@ function mrStripHtml(P, p, extra) {
 function mrDrawBench(ctx, host, p, b) {
   const { alive, st } = ctx; host.onclick = null; host.onkeydown = null;
   const list0 = b && b.found && Array.isArray(b.services) ? b.services : [];
+  if (!list0.length && b && b.found && mrCapOk(b.cap)) {   // the port has rates, none in this capacity band: say so and offer the other bands
+    host.innerHTML = (b.stale ? mrStaleHtml() : '') + mrStripHtml(b.port || p, p) + mrCapBarHtml(b) + '<div class="card empty" role="status" style="margin-top:10px">No rates for <b>' + esc(mrCapLabel(b.cap)) + '</b> at ' + esc((b.port || {}).port || mrPortLabel(p)) + '. Pick another capacity above or show all of them.</div>';
+    host.onclick = e => { const cs = e.target.closest('[data-cap-set]'); if (cs) { ctx.st.cap = mrCapOk(cs.dataset.capSet); renderMarket(ctx.body, ctx.live); } };
+    return;
+  }
   if (!list0.length) {   // not in the rates at all, or in the catalogue with no benchmarked service: say so once, keep the place, and offer the next steps (suppliers with the AI, ports of the same country that do have data)
     const P0 = (b && b.port) || p, name = p.custom ? mrPortLabel(p) : (P0.port || mrPortLabel(p));
     host.innerHTML = (b && b.stale ? mrStaleHtml() : '') + (b && b.found ? mrStripHtml(P0, p) : '') + mrNoDataHtml(name, P0.country || p.country || '');
@@ -8571,11 +8636,10 @@ function mrDrawBench(ctx, host, p, b) {
   const P = b.port || {}, services = list0.map((s, i) => Object.assign({ _i: i }, s));
   const strip = mrStripHtml(P, p, [['Services benchmarked', esc(String(b.n_services)) + ' (' + esc(String(b.n_rates)) + ' rates)']]), when = [mrAgo(b.updated_ms), b.updated_ms ? fmtDate(mrMs(b.updated_ms)) : ''].filter(Boolean).join(' · ');
   const cols = ['text', 'text', 'text', 'text', 'text', 'text', 'num', 'num', 'num', 'num', 'num', null];
-  host.innerHTML = (b.stale ? mrStaleHtml() : '') + strip +
+  host.innerHTML = (b.stale ? mrStaleHtml() : '') + strip + mrCapBarHtml(b) +
     '<p class="mr-note" style="margin:8px 2px 0">' + (when ? esc(when) + '. ' : '') + 'Prices are USD and come from the imported benchmark; they are never put in supplier emails.</p><div id="mrWhere"></div>' +
     '<div class="mr-sec-h"><h3>Rate ranges by service</h3><div class="mr-legend"><span>Click a row for the individual rates</span><span><i class="b"></i>P25 to P75</span><span><i class="d"></i>P50 (median)</span></div></div><div class="mr-chart" id="mrChart"></div>' +
-    '<div class="mr-sec-h"><h3>All rates</h3><div class="toolbar" style="margin:0">' + srtSearchHtml('mr-bench', 'Filter services…', 'Filter the services of this port', 'mrQ') + '<span class="hint" id="mrCnt"></span><button class="btn sm" id="mrXlsx" title="Excel workbook: the services, the individual rates, the suppliers and the quotes of this port">⬇ Export Excel</button><button class="btn sm" id="mrCsv">⬇ Export CSV</button></div></div><div id="mrT"></div>' +
-    '<div class="mr-sec-h"><h3>Compare destinations for one service</h3></div><div class="card" id="mrCmpBox"></div>';
+    '<div class="mr-sec-h"><h3>All rates</h3><div class="toolbar" style="margin:0">' + srtSearchHtml('mr-bench', 'Filter services…', 'Filter the services of this port', 'mrQ') + '<span class="hint" id="mrCnt"></span><button class="btn sm" id="mrXlsx" title="Excel workbook: the services, the individual rates, the suppliers and the quotes of this port">⬇ Export Excel</button><button class="btn sm" id="mrCsv">⬇ Export CSV</button></div></div><div id="mrT"></div>';
   const matches = () => services.filter(s => srtMatch(srtQ('mr-bench'), [s.category, mrCatLabel(s.category), s.subcat, mrSubLabel(s.subcat), s.lang, mrLangLabel(s.lang), s.unit, mrUnitLabel(s.unit), s.leg, mrLegLabel(s.leg)]));
   const drawChart = list => {
     const el = $('#mrChart', host); if (!el) return;
@@ -8593,24 +8657,103 @@ function mrDrawBench(ctx, host, p, b) {
   };
   drawTable();
   host.oninput = e => { if (e.target.id === 'mrQ') { srtQ('mr-bench', e.target.value); drawTable(); } };
-  const openRates = el => { const s = el && services[+el.getAttribute('data-i')]; if (s) mrRateModal(ctx, p, P, s); };
+  const openRates = el => { const s = el && services[+el.getAttribute('data-i')]; if (s) mrRateModal(ctx, p, P, s, b.cap); };
   host.onkeydown = e => { if (e.key !== 'Enter' && e.key !== ' ') return; const row = e.target.closest ? e.target.closest('tr[data-i], g[data-i]') : null; if (!row || e.target !== row) return; e.preventDefault(); openRates(row); };   // a row opens with the keyboard too
   host.onclick = e => {
+    const cs = e.target.closest('[data-cap-set]'); if (cs) { ctx.st.cap = mrCapOk(cs.dataset.capSet); renderMarket(ctx.body, ctx.live); return; }   // another capacity band (or all)
     if (e.target.closest('#mrXlsx')) { mrExportBench(ctx, p, P, b, srtOrdered(matches(), $('#mrT', host), 'data-i', s => String(s._i)), services.length); return; }
     if (!e.target.closest('#mrCsv')) { const row = e.target.closest('tr[data-i], g[data-i]'); if (row && $('#mrChart', host) && ($('#mrChart', host).contains(row) || $('#mrT', host).contains(row))) openRates(row); return; }
     const el = $('#mrT', host), list = srtOrdered(matches(), el, 'data-i', s => String(s._i));
-    mrDownload('benchmark-' + (String(P.port || 'port').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'port') + '.csv',
-      mrCsv(['Port', 'Country', 'Resource', 'Vehicle', 'Rate unit', 'Transfer distance', 'Language', 'Port day (congestion)', 'Rates', 'P25 (USD)', 'P50 (USD)', 'P75 (USD)', 'P50 per hour (USD)'],
-        list.map(s => [P.port, P.country, s.category, s.subcat, s.unit, s.leg, s.lang, P.congestion, mrNum(s.n), mrNum(s.p25), mrNum(s.p50), mrNum(s.p75), mrNum(s.hour_p50)])));
+    const capOn = mrCapOk(b.cap);   // one capacity band: its name is a column, so the figures are never mistaken for the all-capacities ones
+    mrDownload('benchmark-' + (String(P.port || 'port').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'port') + (capOn ? '-' + b.cap.replace('+', 'plus') + 'pax' : '') + '.csv',
+      mrCsv(['Port', 'Country', 'Resource', 'Vehicle', 'Rate unit', 'Transfer distance', 'Language'].concat(capOn ? ['Capacity (people)'] : [], ['Port day (congestion)', 'Rates', 'P25 (USD)', 'P50 (USD)', 'P75 (USD)', 'P50 per hour (USD)']),
+        list.map(s => [P.port, P.country, s.category, s.subcat, s.unit, s.leg, s.lang].concat(capOn ? [mrCapLabel(b.cap)] : [], [P.congestion, mrNum(s.n), mrNum(s.p25), mrNum(s.p50), mrNum(s.p75), mrNum(s.hour_p50)]))));
   };
   if (typeof ResizeObserver === 'function' && $('#mrChart', host)) {   // the chart is drawn at the width it has: redraw when the window changes
     let w0 = $('#mrChart', host).clientWidth;
     st.ro = new ResizeObserver(() => { const el = $('#mrChart', host); if (!el || !host.isConnected) return; if (Math.abs(el.clientWidth - w0) > 12) { w0 = el.clientWidth; drawChart(matches()); } });
     st.ro.observe($('#mrChart', host));
   }
-  mrCompareInit(ctx, $('#mrCmpBox', host), p, b, host);
   mrWhereLoad(ctx, host, p, P);
 }
+/* ===================== Ports side by side ===================== */
+const mrSbsState = st => st.sbs || (st.sbs = { ports: [], cap: '', every: false, cache: {}, ver: 0, seq: 0 });
+/* up to MR_SBS_MAX ports, one api_mrBenchmark each (the capacity band chosen is sent to all of them): one row per service, one column per port, the cheapest P50 of the row marked.
+   A cell opens the individual rates behind that figure. The answers are kept per port + capacity until the benchmark data is imported again. */
+async function mrTabSideBySide(ctx) {
+  const { box, alive, st } = ctx;
+  box.innerHTML = mrSpin('Loading ports…'); await mrLoadPorts(st); if (!alive()) return;
+  if (!st.ports.length) { box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in the <b>Data</b> tab to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>'; return; }
+  const sb = mrSbsState(st), ver = (st.portsInfo && st.portsInfo.updated_ms) || 0; if (sb.ver !== ver) { sb.cache = {}; sb.ver = ver; }
+  box.innerHTML = '<div class="toolbar mr-bar">' + mrComboHtml('mrSbsAdd', 'Add a port or place to compare…', 'Add a port to compare', '') + mrCapSelect('mrSbsCap', sb.cap) +
+    '<label class="mr-chk" style="margin:0;align-items:center"><input type="checkbox" id="mrSbsEvery"' + (sb.every ? ' checked' : '') + '> <span>Only services every port has</span></label><span class="hint" id="mrSbsHint" style="padding-top:9px"></span></div>' +
+    '<div class="mr-sbs-chips" id="mrSbsChips"></div><div id="mrSbs"></div>';
+  const host = $('#mrSbs', box), chips = $('#mrSbsChips', box); let cols = [], shown = [];
+  const portName = (c, j) => ((c.b && c.b.port && c.b.port.port) || mrPortLabel(c.p || sb.ports[j]));
+  const drawChips = () => {
+    chips.innerHTML = sb.ports.map((p, i) => '<span class="chip mr-rc">' + esc(mrPortLabel(p)) + (p.country && !p.custom ? ' <small>' + esc(p.country) + '</small>' : '') + ' <button type="button" data-rm="' + i + '" aria-label="Remove ' + esc(mrPortLabel(p)) + '">✕</button></span>').join(' ');
+    $('#mrSbsHint', box).textContent = sb.ports.length + ' of ' + MR_SBS_MAX + ' ports';
+  };
+  const cell = (r, ri, j) => {
+    const s = r.cells[j]; if (!s || mrNum(s.p50) === null) return '<td class="c none">—</td>';
+    const best = r.best.indexOf(j) >= 0, d = r.have > 1 ? mrSbsDiff(s.p50, r.min) : null;
+    return '<td class="c' + (best ? ' low' : '') + '" tabindex="0" data-r="' + ri + '" data-j="' + j + '" title="Click for the individual rates"><b>' + esc(mrUsd(s.p50)) + '</b><small>' + esc(mrUsd(s.p25) + ' – ' + mrUsd(s.p75) + ' · ' + (s.n == null ? '?' : s.n) + ' rate' + (s.n === 1 ? '' : 's')) + '</small>' +
+      (best ? '<small class="g">Cheapest</small>' : d !== null ? '<small>+' + d + '% vs cheapest</small>' : '') + '</td>';
+  };
+  const drawTable = () => {
+    const q = srtQ('mr-sbs'), all = mrSbsBuild(cols, { every: sb.every });
+    shown = all.filter(r => srtMatch(q, [r.s.category, mrCatLabel(r.s.category), r.s.subcat, mrSubLabel(r.s.subcat), r.s.lang, mrLangLabel(r.s.lang), r.s.unit, mrUnitLabel(r.s.unit), r.s.leg, mrLegLabel(r.s.leg)]));
+    const cnt = $('#mrSbsCnt', host); if (cnt) cnt.textContent = shown.length === all.length ? all.length + ' services' : shown.length + ' of ' + all.length;
+    const el = $('#mrSbsT', host); if (!el) return;
+    el.innerHTML = '<div class="tbl-wrap"><table class="list mr-sbs"><thead><tr><th>Service</th>' + cols.map((c, j) => {
+      const P = (c.b && c.b.port) || {}, none = !c.b || !c.b.found, rates = c.b && c.b.found ? (c.b.cap ? mrThousands(c.b.cap_n || 0) + ' of ' + mrThousands(c.b.cap_total || 0) + ' rates' : mrThousands(c.b.n_rates || 0) + ' rates') : '';
+      return '<th class="c">' + esc(portName(c, j)) + '<small>' + esc([P.country || (c.p && c.p.country) || '', c.err ? 'could not load' : none ? 'no data' : (c.b.n_services || 0) + ' services', rates].filter(Boolean).join(' · ')) + '</small></th>';
+    }).join('') + '</tr></thead><tbody>' +
+      (shown.length ? shown.map((r, ri) => '<tr><td class="svc" title="' + esc(mrServiceRaw(r.s)) + '">' + esc(mrServiceLabel(r.s)) + '</td>' + cols.map((c, j) => cell(r, ri, j)).join('') + '</tr>').join('')
+        : '<tr><td colspan="' + (cols.length + 1) + '" class="empty">' + (all.length ? 'No services match your filter.' : sb.every ? 'No service is published at every port. Untick “Only services every port has” to see them all.' : sb.cap ? 'No rates for this capacity at these ports.' : 'No services to show.') + '</td></tr>') + '</tbody></table></div>';
+  };
+  const draw = () => {
+    if (!sb.ports.length) {
+      const pop = mrPopular(st.ports, 8);
+      host.innerHTML = '<div class="card"><h3>Pick the ports to compare</h3><p class="muted" style="margin:6px 0 0">Add up to ' + MR_SBS_MAX + ' ports with the box above. Each service then shows its P50 at every port, the cheapest one marked. Ports with the most cruise lines calling:</p><div class="mr-pop">' +
+        pop.map((p, i) => '<button type="button" data-pi="' + i + '">' + esc(mrPortLabel(p)) + ' <span class="muted">· ' + esc(p.country || '') + '</span></button>').join('') + '</div></div>';
+      host.onclick = e => { const b = e.target.closest('[data-pi]'); const p = b && pop[+b.dataset.pi]; if (p) add(p); }; host.onkeydown = host.oninput = null; return;
+    }
+    const capNote = sb.cap ? '<p class="mr-note" role="status" style="margin:8px 2px 0">Capacity <b>' + esc(mrCapLabel(sb.cap)) + '</b>: computed from the individual rates of each port that say how many people they are for' + (cols.length ? ' (' + cols.map((c, j) => esc(portName(c, j)) + ' ' + (c.b && c.b.found ? mrThousands(c.b.cap_n || 0) + ' of ' + mrThousands(c.b.cap_total || 0) : '—')).join(' · ') + ')' : '') + '. They can differ from the all-capacities view, which uses the full benchmark file.</p>' : '';
+    host.innerHTML = (cols.some(c => c.b && c.b.stale) ? mrStaleHtml() : '') + capNote + '<p class="mr-note" style="margin:8px 2px 0">Prices are USD, P50 (median) with P25 – P75 under it. The cheapest P50 of each service is marked. Click a figure for the individual rates behind it.</p>' +
+      '<div class="mr-sec-h"><h3>Rates side by side</h3><div class="toolbar" style="margin:0">' + srtSearchHtml('mr-sbs', 'Filter services…', 'Filter the services', 'mrSbsQ') + '<span class="hint" id="mrSbsCnt"></span><button class="btn sm" id="mrSbsX" title="Excel workbook with the services listed now">⬇ Export Excel</button><button class="btn sm" id="mrSbsC">⬇ Export CSV</button></div></div><div id="mrSbsT"></div>';
+    drawTable();
+    host.oninput = e => { if (e.target.id === 'mrSbsQ') { srtQ('mr-sbs', e.target.value); drawTable(); } };
+    const open = td => { const r = td && shown[+td.dataset.r], c = r && cols[+td.dataset.j]; if (r && c && c.b && c.b.found) mrRateModal(ctx, c.p, c.b.port || c.p, r.cells[+td.dataset.j], sb.cap); };
+    host.onkeydown = e => { if (e.key !== 'Enter' && e.key !== ' ') return; const td = e.target.closest ? e.target.closest('td[data-r]') : null; if (!td || e.target !== td) return; e.preventDefault(); open(td); };
+    host.onclick = e => {
+      if (e.target.closest('#mrSbsX')) { const out = xlsxDownload(xlsxFileName('benchmark side by side'), [mrSbsSheet(cols, shown, sb.cap)]); toast('Excel file ready: ' + shown.length + ' service' + (shown.length === 1 ? '' : 's') + ' at ' + cols.length + ' port' + (cols.length === 1 ? '' : 's') + '.', 5000); return; }
+      if (e.target.closest('#mrSbsC')) { const sh = mrSbsSheet(cols, shown, sb.cap); mrDownload('benchmark-side-by-side.csv', mrCsv(sh.columns.map(c => c.header), sh.rows.map(r => sh.columns.map(c => r[c.key])))); return; }
+      open(e.target.closest('td[data-r]'));
+    };
+  };
+  const loadAll = async () => {
+    const seq = ++sb.seq; drawChips();
+    if (!sb.ports.length) { cols = []; draw(); return; }
+    host.innerHTML = mrSpin('Comparing ' + sb.ports.length + ' port' + (sb.ports.length === 1 ? '' : 's') + '…');
+    const got = await Promise.all(sb.ports.map(async p => {
+      const k = mrPlaceKey(p) + '#' + sb.cap; if (sb.cache[k]) return { p: p, b: sb.cache[k] };
+      try { const b = await mrApi('api_mrBenchmark', mrPlaceReq(p, sb.cap)); sb.cache[k] = b; return { p: p, b: b }; } catch (e) { if (e === MR_STOP || (e && e.mrStop)) return null; return { p: p, b: null, err: mrMsg(e) }; }
+    }));
+    if (!alive() || seq !== sb.seq || !host.isConnected || got.some(x => !x)) return; cols = got; draw();
+  };
+  const add = p => {
+    if (!p) return; if (sb.ports.some(q => mrPlaceKey(q) === mrPlaceKey(p))) return toast(mrPortLabel(p) + ' is already in the list.');
+    if (sb.ports.length >= MR_SBS_MAX) return toast('Up to ' + MR_SBS_MAX + ' ports side by side. Remove one first.', 5000);
+    sb.ports.push(p); loadAll();
+  };
+  mrComboBind(box, 'mrSbsAdd', Object.assign(mrComboFree(st), { multi: true, onPick: add, onClear: () => {}, current: () => null }));
+  $('#mrSbsCap', box).onchange = e => { sb.cap = mrCapOk(e.target.value); loadAll(); };
+  $('#mrSbsEvery', box).onchange = e => { sb.every = !!e.target.checked; if (cols.length) draw(); };
+  chips.onclick = e => { const b = e.target.closest('[data-rm]'); if (!b) return; sb.ports.splice(+b.dataset.rm, 1); loadAll(); };
+  loadAll();
+}
+
 /* the ports of the same country that do have benchmark data (api_mrNearbyPorts): chips under the "No benchmark data" message */
 async function mrNearbyLoad(ctx, host, p, country) {
   const box = $('#mrNear', host), h = $('#mrNearH', host), seq = ctx.st.benchSeq; if (!box) return;   // the box and the heading of THIS place, and which place this is: a slower answer for an older place is dropped
@@ -8625,12 +8768,12 @@ async function mrExportBench(ctx, p, P, b, list, nAll) {
   try {
     const few = list.length < nAll && list.length <= 8;   // a few services: each one by itself (exact); otherwise the whole port, then filtered here
     const [samples, sup, quotes] = await Promise.all([
-      opt('individual rates', () => mrSamplesAll(mrApi, port, few ? list : null, { all: !few, onPage: n => bo.set('Reading the individual rates… ' + mrThousands(n)) })),
+      opt('individual rates', () => mrSamplesAll(mrApi, port, few ? list : null, { all: !few, band: b && b.cap, onPage: n => bo.set('Reading the individual rates… ' + mrThousands(n)) })),
       opt('suppliers', () => mrSuppliersAll(mrApi, { port: port.port, country: port.country }, MR_XLSX_SUP_CAP)),
       opt('quotes', async () => { const r = await mrApi('api_mrQuotes', { port: port.port, country: port.country }); return Array.isArray(r && r.rows) ? r.rows : []; })]);
     if (samples && !few && list.length < nAll) { const keys = new Set(list.map(mrSvcMatchKey)); samples.rows = samples.rows.filter(r => keys.has(mrSvcMatchKey(r))); }
     bo.close();
-    const out = xlsxDownload(xlsxFileName('benchmark ' + (port.port || 'port')), mrBenchSheets({ P: P, p: p, services: list, updated_ms: b && b.updated_ms, samples: samples, suppliers: sup && sup.rows, quotes: quotes }));
+    const out = xlsxDownload(xlsxFileName('benchmark ' + (port.port || 'port')), mrBenchSheets({ P: P, p: p, services: list, cap: b && b.cap, updated_ms: b && b.updated_ms, samples: samples, suppliers: sup && sup.rows, quotes: quotes }));
     toast(mrXlsxMsg(out.sheets, { samples: samples, suppliers: sup, notes: notes }), 9000);
   } catch (e) { bo.close(); mrFail(e); }
 }
@@ -8642,15 +8785,15 @@ async function mrWhereLoad(ctx, host, p, P) {
   } catch (e) { /* optional */ }
 }
 /* the individual rates behind one service of one port (api_mrSamples, exact): by source first, then every rate with its supplier, tour, people, hours, date and link */
-async function mrRateModal(ctx, p, P, s) {
-  const label = mrServiceLabel(s), place = [P.port || mrPortLabel(p), P.country].filter(Boolean).join(', '), raw = mrServiceRaw(s);
+async function mrRateModal(ctx, p, P, s, cap) {   // cap (optional): the capacity band the figures were computed for; the rates listed are the ones of that band
+  cap = mrCapOk(cap); const label = mrServiceLabel(s), place = [P.port || mrPortLabel(p), P.country].filter(Boolean).join(', '), raw = mrServiceRaw(s);
   const ov = mrOverlay('<div class="mr-mh"><div><h3>' + esc(label) + '</h3><div class="hint"' + (raw ? ' title="' + esc('In the file: ' + raw) + '"' : '') + '>' + esc(place) + '</div></div><div class="mr-mact"><button class="btn sm" id="mrX">Close</button></div></div>' +
-    '<div class="mr-strip" role="group" aria-label="Benchmark of this service" style="margin-top:10px">' + [['P25', mrUsd(s.p25)], ['P50 (median)', mrUsd(s.p50)], ['P75', mrUsd(s.p75)], ['Rates behind it', s.n == null ? '—' : String(s.n)]].map(x => '<div><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>').join('') + '</div><div id="mrSmp" aria-live="polite"></div>', 'rate');
+    '<div class="mr-strip" role="group" aria-label="Benchmark of this service" style="margin-top:10px">' + [['P25', mrUsd(s.p25)], ['P50 (median)', mrUsd(s.p50)], ['P75', mrUsd(s.p75)], ['Rates behind it', s.n == null ? '—' : String(s.n)]].concat(cap ? [['Capacity', mrCapLabel(cap)]] : []).map(x => '<div><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>').join('') + '</div><div id="mrSmp" aria-live="polite"></div>', 'rate');
   if (!ov) return;
   const root = ov.m, alive = () => root.isConnected, host = $('#mrSmp', root), A = { busy: true, err: '', res: null, sort: { k: '', d: 'asc' }, admin: isAdminRole(), more: false };
   const draw = () => { host.innerHTML = mrSamplesHtml(A); }, port = { port: P.port || p.port || p.city, country: P.country || p.country || '' };
   $('#mrX', root).onclick = ov.close; draw();
-  const page = async off => mrSamplesClean(await mrApi('api_mrSamples', mrSamplesReq(port, s, { offset: off })));
+  const page = async off => mrSamplesClean(await mrApi('api_mrSamples', mrSamplesReq(port, s, { offset: off, cap: cap })));
   try { A.res = await page(0); } catch (e) { A.err = mrMsg(e); }
   if (!alive()) return; A.busy = false; draw();
   host.onclick = async e => {
@@ -8663,43 +8806,6 @@ async function mrRateModal(ctx, p, P, s) {
       if (alive()) { A.more = false; draw(); const nb = $('[data-more]', host) || ov.m; if (nb && nb.focus) nb.focus(); }   // draw() replaced the button that had the focus: it goes back to a button (or the window), so Escape still closes the window
     }
   };
-}
-
-async function mrCompareInit(ctx, cbox, p, b, host) {
-  const { alive, st } = ctx; cbox.innerHTML = mrSpin('Loading services…');
-  try { if (!st.services) { const r = await mrApi('api_mrServices'); st.services = Array.isArray(r.services) ? r.services : []; } } catch (e) { const m = mrMsg(e); if (m && alive() && cbox.isConnected) cbox.innerHTML = mrErr(m); return; }
-  if (!alive() || !cbox.isConnected) return;
-  const all = st.services; if (!all.length) { cbox.innerHTML = '<p class="muted" style="margin:0">No services to compare yet.</p>'; return; }
-  const byKey = new Map(all.map(s => [mrServiceKey(s), s])), top = (b.services || []).slice().sort((x, y) => (Number(y.n) || 0) - (Number(x.n) || 0))[0];
-  if (!st.cmpKey || !byKey.has(st.cmpKey)) st.cmpKey = top && byKey.has(mrServiceKey(top)) ? mrServiceKey(top) : mrServiceKey(all[0]);
-  cbox.innerHTML = '<p class="hint" style="margin:0 0 8px">Pick a service to see which ports charge the least. Ranked by median (P50); the port you are looking at is highlighted. Click a row to open that port.</p>' +
-    '<div class="toolbar" style="margin:0"><input type="search" id="mrSvQ" class="srt-q" placeholder="Filter services…" aria-label="Filter the service list" autocomplete="off"><select id="mrSv" aria-label="Service" style="min-width:260px;flex:1 1 300px"></select>' +
-    '<select id="mrMin" aria-label="Minimum samples"><option value="0">Any number of samples</option><option value="3">At least 3 samples</option><option value="5">At least 5 samples</option><option value="10">At least 10 samples</option></select></div><div id="mrCmp"></div>';
-  const sv = $('#mrSv', cbox), res = $('#mrCmp', cbox);
-  const fill = () => {
-    const q = $('#mrSvQ', cbox).value, list = all.filter(s => srtMatch(q, [s.category, mrCatLabel(s.category), s.subcat, s.unit, mrUnitLabel(s.unit), s.leg, mrLegLabel(s.leg), s.lang]));
-    sv.innerHTML = list.length ? list.map(s => { const k = mrServiceKey(s); return mrOpt(k, mrServiceLabel(s) + ' — ' + mrThousands(s.ports || 0) + ' port' + (s.ports === 1 ? '' : 's'), k === st.cmpKey); }).join('') : '<option value="">No service matches</option>';
-    if (list.length && !list.some(s => mrServiceKey(s) === st.cmpKey)) st.cmpKey = mrServiceKey(list[0]);
-    if (list.length) sv.value = st.cmpKey; return list.length;
-  };
-  const show = async () => {
-    const s = byKey.get(sv.value); if (!s) { res.innerHTML = ''; return; } st.cmpKey = sv.value; const min = +$('#mrMin', cbox).value || 0, ck = st.cmpKey + '#' + min, seq = (st.cmpSeq = (st.cmpSeq || 0) + 1);
-    let r = st.cmpCache[ck];
-    if (!r) { res.innerHTML = mrSpin('Comparing ports…'); try { r = await mrApi('api_mrCompare', { category: s.category, subcat: s.subcat, unit: s.unit, lang: s.lang, leg: s.leg, minSamples: min, exact: true }); } catch (e) { const m = mrMsg(e); if (m && alive() && seq === st.cmpSeq && cbox.isConnected) res.innerHTML = mrErr(m); return; } st.cmpCache[ck] = r; }
-    if (!alive() || seq !== st.cmpSeq || !cbox.isConnected) return;
-    const rows = Array.isArray(r.rows) ? r.rows : []; if (!rows.length) { res.innerHTML = '<div class="empty">No port has rates for this service' + (min > 0 ? ' with that many samples' : '') + '.</div>'; return; }
-    const max = rows.reduce((m, x) => Math.max(m, mrNum(x.p50) || 0), 0) || 1, bp = b.port || {}, here = rows.findIndex(x => (mrSamePort(x.port, bp.port) || mrSamePort(x.port, p.port)) && (!bp.country || !x.country || mrSamePort(x.country, bp.country)));
-    res.innerHTML = '<p class="mr-note" style="margin:10px 0 0">' + esc(mrServiceLabel(s)) + ' · ' + rows.length + ' port' + (rows.length === 1 ? '' : 's') + (here >= 0 ? ' · <b>' + esc((b.port || {}).port || mrPortLabel(p)) + '</b> ranks ' + (here + 1) + ' of ' + rows.length + ' (cheapest first)' : ' · ' + esc((b.port || {}).port || mrPortLabel(p)) + ' has no rate for this service') + '</p>' +
-      '<div class="mr-cmp" role="list">' + rows.map((x, i) => '<button type="button" role="listitem" class="mr-cr' + (i === here ? ' cur' : '') + '" data-ri="' + i + '" title="' + esc('P25 ' + mrUsd(x.p25) + ' – P75 ' + mrUsd(x.p75) + ' · ' + (x.n == null ? '?' : x.n) + ' samples') + '"><span class="rk">' + (i + 1) + '</span><span class="nm">' + esc(x.port) + '<small>' + esc(x.country || '') + '</small></span>' +
-        '<span class="tr"><i style="width:' + Math.max(1, Math.round((mrNum(x.p50) || 0) / max * 100)) + '%"></i></span><span class="vl">' + esc(mrUsd(x.p50)) + '<small>' + esc(mrUsd(x.p25) + ' – ' + mrUsd(x.p75)) + '</small></span></button>').join('') + '</div>';
-    res.onclick = e => {
-      const btn = e.target.closest('[data-ri]'); if (!btn) return; const x = rows[+btn.dataset.ri]; if (!x) return;
-      const port = st.ports.find(q => mrSamePort(q.port, x.port) && (!x.country || mrSamePort(q.country, x.country))) || st.ports.find(q => mrSamePort(q.port, x.port));
-      if (!port) return toast('That port is not in the catalogue.'); const inp = $('#mrPort', ctx.box); if (inp) inp.value = mrPortLabel(port); st.port = port; renderMarket(ctx.body, ctx.live);
-    };
-  };
-  sv.onchange = show; $('#mrMin', cbox).onchange = show; $('#mrSvQ', cbox).oninput = () => { if (fill()) show(); else res.innerHTML = ''; };
-  fill(); show();
 }
 
 /* ===================== Suppliers ===================== */
