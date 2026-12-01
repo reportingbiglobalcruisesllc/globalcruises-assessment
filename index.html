@@ -8520,6 +8520,26 @@ function mrAiNoteLeft(A, res) {
   try { const s = typeof ADM !== 'undefined' && ADM && ADM.cfg && ADM.cfg.search; if (team !== null && s && Number(s.aiSearchDailyCap) > 0) s.aiSearchUsedToday = Math.max(0, Number(s.aiSearchDailyCap) - team); } catch (e) { /* the config is only a hint */ }
   return true;
 }
+/* The automatic import of the contracts (the card of the Data tab): what to say about the status that the server sends (api_adminMrStats().ingest) at the time now; fd formats a time. No DOM.
+   state: off | waiting (the key is made, nothing has arrived) | ok | failed (the last attempt was refused). stale: nothing for 4 days or more (the flow runs Monday to Friday: a long weekend is 4 days). */
+const MR_INGEST_STALE_DAYS = 4;
+function mrIngestView(ing, now, fd) {
+  ing = ing && typeof ing === 'object' ? ing : {}; fd = typeof fd === 'function' ? fd : String;
+  const last = ing.last && typeof ing.last === 'object' ? ing.last : null, day = 86400000, denied = Math.max(0, Math.floor(Number(ing.denied) || 0)), lines = [];
+  if (!ing.enabled) return { state: 'off', stale: false, days: 0, lines: ['Not set up: nobody sends the contracts automatically. Make a key and give it to the n8n flow (the steps appear when you make it).'], denied: 0 };
+  const keyMs = Number(ing.key_ms) || 0, lastMs = last ? Number(last.ms) || 0 : 0, since = lastMs || keyMs, days = since && now > since ? (now - since) / day : 0, stale = days >= MR_INGEST_STALE_DAYS;
+  lines.push('On. Key made ' + (keyMs ? fd(keyMs) : '') + (ing.key_by ? ' by ' + String(ing.key_by) : '') + '.');
+  let state = 'waiting';
+  if (last) {
+    state = last.ok ? 'ok' : 'failed';
+    lines.push(last.ok
+      ? 'Last report ' + fd(lastMs) + ': ' + mrThousands(Math.max(0, Math.round(Number(last.rows) || 0))) + ' lines, ' + (last.changed ? 'the contracts changed and were updated' : 'the same as before, nothing to update') + (Number(last.skipped) > 0 ? ', ' + mrThousands(Math.round(Number(last.skipped))) + ' invalid lines skipped' : '') + '.'
+      : 'The last attempt (' + fd(lastMs) + ') failed: ' + String(last.error || 'no reason given').replace(/[. ]+$/, '') + '.');
+  } else lines.push('Nothing has arrived yet.');
+  if (stale) lines.push('Nothing has arrived for ' + Math.floor(days) + ' days: check that the n8n flow is active and that its file has the current key.');
+  if (denied > 0) lines.push(mrThousands(denied) + ' call' + (denied === 1 ? '' : 's') + ' with a wrong key in the last 6 hours.');
+  return { state: state, stale: stale, days: Math.floor(days), lines: lines, denied: denied };
+}
 /*MR-PURE-END*/
 
 /* ====================== page code ====================== */
@@ -9415,6 +9435,34 @@ async function mrTabQuotes(ctx) {
 }
 
 /* ===================== Data (admin): import the Excel ===================== */
+/* the card of the automatic import: its status (and the buttons) and, right after a key is made, the panel that shows it ONCE */
+function mrIngestBody(ing) {
+  const v = mrIngestView(ing, Date.now(), fmtDate), bad = v.state === 'failed' || v.stale || v.denied > 0;
+  return '<div class="' + (bad ? 'err' : 'note') + '" style="margin-top:12px" role="status">' + v.lines.map(l => '<div>' + esc(l) + '</div>').join('') + '</div>' +
+    '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' + (v.state === 'off'
+      ? '<button class="btn primary" data-ig="create">Make a key</button>'
+      : '<button class="btn" data-ig="create">Make a new key</button><button class="btn" data-ig="revoke">Turn off</button>') + '</div>';
+}
+function mrIngestCard(ing) {
+  return '<div class="card" id="mrIg" style="max-width:820px;margin-top:14px"><h3>Automatic import of the contracts</h3>' +
+    '<p class="hint" style="margin:4px 0 0">The n8n on the BI computer reads the contracts from the database and sends them here every working day, so nobody has to upload <b>ERP_contratos.xlsx</b>. ' +
+    'It does that with a <b>key</b> that only works for this: it cannot read anything and it cannot sign in. Only an admin can make or cancel it, and it is shown once. A day with no change writes nothing. ' +
+    'A file that is cut, that lacks a column, that has more than 10 % of invalid lines or that would remove more than half of the lines is refused and the contracts stay as they were. An Excel imported by hand above is replaced by the next automatic one.</p>' +
+    '<div id="mrIgS">' + mrIngestBody(ing) + '</div><div id="mrIgK"></div></div>';
+}
+function mrIngestKeyPanel(key) {
+  const url = typeof PROD_API === 'string' ? PROD_API : '', file = JSON.stringify({ url: url, key: key }, null, 2);
+  const fld = 'readonly style="flex:1;min-width:240px;font-family:monospace"', open = '<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">', copy = (id, what) => '<button class="btn sm" data-ig="copy" data-for="' + id + '" aria-label="Copy ' + what + '">Copy</button></div>';
+  return '<div class="card" style="margin-top:14px;border:2px solid var(--brand-2)" role="region" aria-label="The new key"><h4 style="margin:0 0 6px">Your new key: copy it now</h4>' +
+    '<p class="hint" style="margin:0 0 6px"><b>It is shown only this once.</b> If you lose it, make a new one (the old one stops working at once).</p>' +
+    '<label for="mrIgU">Address of this app</label>' + open + '<input id="mrIgU" ' + fld + ' value="' + esc(url) + '">' + copy('mrIgU', 'the address') +
+    '<label for="mrIgKy">Key</label>' + open + '<input id="mrIgKy" ' + fld + ' value="' + esc(key) + '">' + copy('mrIgKy', 'the key') +
+    '<label for="mrIgF">Content of the file mr_ingest.json</label>' + open + '<textarea id="mrIgF" rows="5" ' + fld + '>' + esc(file) + '</textarea>' + copy('mrIgF', 'the content of the file') +
+    '<ol class="hint" style="margin:10px 0 0;padding-left:20px"><li>Save that content as <b>mr_ingest.json</b> in the folder <b>.n8n-files</b> of the computer where n8n runs (not in OneDrive).</li>' +
+    '<li>In n8n import <b>n8n_mr_contratos_a_app.json</b> (folder <b>DEV\\Netsuite</b>) and activate it.</li>' +
+    '<li>Test it once without writing anything: <b>python MR_PushContratos.py --dry</b>. Then run the flow by hand. This card will show the report.</li></ol>' +
+    '<div style="margin-top:10px"><button class="btn" data-ig="hide">I have saved it: hide the key</button></div></div>';
+}
 async function mrTabData(ctx) {
   const { box, alive, st } = ctx;
   box.innerHTML = mrSpin('Loading…');
@@ -9431,10 +9479,10 @@ async function mrTabData(ctx) {
     '<label class="mr-chk"><input type="checkbox" id="mrRs"><span>Also clear the imported suppliers first<small>Removes suppliers that came from an Excel and have no work on them. Anything with a status, notes, a contact, or typed by hand stays.</small></span></label>' +
     '<div class="err hidden" id="mrXe" role="alert"></div><div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="mrXg">Start import</button><button class="btn hidden" id="mrXs">Stop</button></div>' +
     '<div class="mr-prog hidden" id="mrXp" aria-live="polite"><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="mrXb"><div class="fill" id="mrXf2" style="width:0%"></div></div><div class="hint" id="mrXm" style="margin-top:6px"></div></div><div id="mrXr"></div></div>' +
-    (stats.contracts == null ? '' : '<div class="card" style="max-width:820px;margin-top:14px"><h3>Import NetSuite contracts</h3><p class="hint" style="margin:4px 0 0">Choose <b>ERP_contratos.xlsx</b> (the file the daily NetSuite update leaves in the <b>Listas Netsuite</b> folder; its sheet is <b>Sheet1</b>). It is read in your browser. It replaces <b>every</b> contract line now in the app: a contract that is no longer in the file leaves the app. The benchmark is not touched.</p>' +
+    (stats.contracts == null ? '' : '<div class="card" style="max-width:820px;margin-top:14px"><h3>Import NetSuite contracts</h3><p class="hint" style="margin:4px 0 0">Choose <b>ERP_contratos.xlsx</b> (the file the daily NetSuite update leaves in the <b>Listas Netsuite</b> folder; its sheet is <b>Sheet1</b>). It is read in your browser. It replaces <b>every</b> contract line now in the app: a contract that is no longer in the file leaves the app. The benchmark is not touched. When the automatic import below is on, you do not need this card.</p>' +
       '<label for="mrCf">Contracts file</label><input type="file" id="mrCf" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="mr-file">' +
       '<div class="err hidden" id="mrCe" role="alert"></div><div style="margin-top:14px"><button class="btn primary" id="mrCg">Import contracts</button></div>' +
-      '<div class="mr-prog hidden" id="mrCp" aria-live="polite"><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="mrCb"><div class="fill" id="mrCf2" style="width:0%"></div></div><div class="hint" id="mrCm" style="margin-top:6px"></div></div><div id="mrCr"></div></div>');
+      '<div class="mr-prog hidden" id="mrCp" aria-live="polite"><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="mrCb"><div class="fill" id="mrCf2" style="width:0%"></div></div><div class="hint" id="mrCm" style="margin-top:6px"></div></div><div id="mrCr"></div></div>') + (stats.ingest == null ? '' : mrIngestCard(stats.ingest));
   const cg = $('#mrCg', box);
   if (cg) {   // the contracts card (only when the backend knows contracts): its own file, its own chunks, NO api_adminMrFinish (contracts feed no port range)
     const cerr = m => { const e = $('#mrCe', box); e.textContent = m; e.classList.toggle('hidden', !m); };
@@ -9463,6 +9511,26 @@ async function mrTabData(ctx) {
         (miss.length ? '<div class="note" style="margin-top:8px" role="status">The file has no column ' + esc(miss.slice(0, 8).join(', ')) + (miss.length > 8 ? ' and ' + (miss.length - 8) + ' more' : '') + ': those values stay blank.</div>' : '');
       if (!failed) toast('Contracts imported', 5000);
       try { stats = await mrApi('api_adminMrStats'); if (alive()) kpiRefresh(); } catch (e) { /* the numbers refresh next time */ }
+    };
+  }
+  const ig = $('#mrIg', box);
+  if (ig) {   // the card of the automatic import (only when the backend has it): make / replace / cancel the key
+    const draw = () => { const s = $('#mrIgS', ig); if (s) s.innerHTML = mrIngestBody(stats.ingest); };
+    ig.onclick = async ev => {
+      const b = ev.target.closest('[data-ig]'); if (!b || b.disabled || !ig.contains(b)) return; const act = b.dataset.ig, kBox = $('#mrIgK', ig);
+      if (act === 'hide') { kBox.innerHTML = ''; return; }
+      if (act === 'copy') { const el = $('#' + b.dataset.for, ig); if (!el) return; try { await navigator.clipboard.writeText(el.value); toast('Copied'); } catch (e) { el.select(); toast('Press Ctrl+C to copy'); } return; }
+      if (act !== 'create' && act !== 'revoke') return;
+      const on = !!(stats.ingest && stats.ingest.enabled);
+      if (!await confirmBox(act === 'revoke' ? 'Turn off the automatic import?' : on ? 'Make a new key?' : 'Make a key?',
+        act === 'revoke' ? '<p style="margin:0">The key stops working at once: nothing can send contracts until you make a new one. The contracts already in the app stay as they are.</p>'
+          : on ? '<p style="margin:0">The old key stops working <b>at once</b>: the n8n flow fails until you save the new key in its file <b>mr_ingest.json</b>.</p>' : '<p style="margin:0">The key is shown once. You give it to the n8n flow of the BI computer.</p>', act === 'revoke' ? 'Turn off' : 'Make the key', 'primary')) return;
+      b.disabled = true;
+      try {
+        const r = await mrApi('api_adminMrIngestKey', { action: act }); if (!alive()) { if (act === 'create') toast('A new key was made, but you left the page before it was shown: make another one.', 9000); return; }
+        const key = typeof r.key === 'string' ? r.key : ''; delete r.key; stats.ingest = r; draw();
+        if (act === 'create' && key) { kBox.innerHTML = mrIngestKeyPanel(key); toast('Key made. Copy it now.', 6000); const f = $('#mrIgKy', ig); if (f) f.focus(); } else { kBox.innerHTML = ''; toast(act === 'revoke' ? 'Automatic import turned off' : 'Done'); }
+      } catch (e) { mrFail(e); if (b.isConnected) b.disabled = false; }
     };
   }
   const fin0 = $('#mrFin', box);
