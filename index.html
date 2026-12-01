@@ -376,6 +376,7 @@ table.list tbody tr.click{cursor:pointer} table.list tbody tr.click:hover{backgr
       <button class="tab" data-tab="market"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M6 16v-5M10 16V7M14 16v-8M18 16v-3"/></svg>Market Research</button>
       <button class="tab" data-tab="outreach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>Outreach</button>
       <button class="tab" data-tab="catalog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.500A2.500 2.500 0 016.500 3H20v15H6.500A2.500 2.500 0 004 20.500zM4 20.500A2.500 2.500 0 006.500 23H20M8 8h8M8 12h5"/></svg>Test catalog</button>
+      <button class="tab" data-tab="vendors"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.500 8-7 10-3.500-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Contracted suppliers</button>
       <button class="tab" data-admin-only data-tab="team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.600 3.200-5.500 6.500-5.500s5.900 1.900 6.500 5.500M17 11l2 2 3-4"/></svg>Team</button>
       <button class="tab" data-admin-only data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.400 15a1.700 1.700 0 00.300 1.900l.100.100a2 2 0 11-2.800 2.800l-.100-.100a1.700 1.700 0 00-2.900 1.200V21a2 2 0 11-4 0v-.100a1.700 1.700 0 00-2.900-1.200l-.100.100a2 2 0 11-2.800-2.800l.100-.100a1.700 1.700 0 00-1.200-2.900H3a2 2 0 110-4h.100a1.700 1.700 0 001.200-2.900l-.100-.100a2 2 0 112.800-2.800l.100.100a1.700 1.700 0 002.900-1.200V3a2 2 0 114 0v.100a1.700 1.700 0 002.900 1.200l.100-.100a2 2 0 112.800 2.800l-.100.100a1.700 1.700 0 001.200 2.900H21a2 2 0 110 4h-.100a1.700 1.700 0 00-1.500 1z"/></svg>Settings</button>
     </nav>
@@ -1925,6 +1926,7 @@ async function renderAdmin() {
     else if (ADM.tab === 'hiring') await renderHiring(body, live);
     else if (ADM.tab === 'team') await renderTeam(body, live);
     else if (ADM.tab === 'new') await renderNew(body, live);
+    else if (ADM.tab === 'vendors') await renderVendors(body, live);
     else await renderSettings(body, live);
   } catch (e) { if (isSessionErr(e)) return sessionLost(); if (!live()) return; body.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
@@ -7326,11 +7328,12 @@ window.addEventListener('hashchange', () => {
     '.mr-sug div.new{color:var(--brand);font-weight:600;justify-content:flex-start}.mr-cost{font-size:13.5px}.mr-cost.bad b{color:var(--bad)}.mr-ai-grp{display:flex;gap:10px;align-items:baseline;margin:14px 0 6px}.mr-ai-grp h4{margin:0;font-size:14px}.mr-ai-g+.mr-ai-g{margin-top:6px}.mr-role{max-width:100%}' +
     '.mr-rc{padding-right:6px}.mr-rc button{border:0;background:transparent;color:inherit;font:inherit;padding:0 3px;cursor:pointer}.mr-addrole{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}.mr-addrole input{flex:1 1 220px;min-width:0}' +
     '.mr-near-h{margin:16px 0 0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}' +
+    '.mr-ct td{vertical-align:top}.mr-ct td .hint{white-space:nowrap}.mr-ct td.n{text-align:right}' +
     '.mr-bar select{max-width:200px}.mr-capbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 2px 0}.mr-capchip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:3px 11px;font-size:12.5px;cursor:pointer}' +
     '.mr-capchip b{color:var(--muted);font-weight:600;margin-left:3px}.mr-capchip:hover{border-color:var(--brand-2)}.mr-capchip.on{background:color-mix(in srgb,var(--brand-2) 16%,var(--panel));border-color:var(--brand-2);font-weight:700}' +
     '.mr-sbs-chips{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px}.mr-sbs th.c,.mr-sbs td.c{text-align:right}.mr-sbs th small{display:block;color:var(--muted);font-weight:500;font-size:11.5px;text-transform:none;letter-spacing:0}' +
     '.mr-sbs td.svc{min-width:200px;font-weight:600}.mr-sbs td.c{white-space:nowrap;font-variant-numeric:tabular-nums;cursor:pointer}.mr-sbs td.c.none{color:var(--muted);cursor:default}.mr-sbs td.c b{display:block}' +
-    '.mr-sbs td.c small{display:block;color:var(--muted);font-size:11.5px}.mr-sbs td.c small.g{color:var(--ok);font-weight:700}.mr-sbs td.low{background:var(--ok-bg)}.mr-sbs td.c:hover:not(.none){outline:1px solid var(--brand-2);outline-offset:-1px}.mr-sbs td.c:focus-visible{outline:2px solid var(--brand-2);outline-offset:-2px}';
+    '.mr-sbs td.c small{display:block;color:var(--muted);font-size:11.5px}.mr-sbs td.c small.g{color:var(--ok);font-weight:700}.mr-sbs td.c small.o{white-space:normal;max-width:230px;margin-left:auto;line-height:1.3;margin-top:2px}.mr-sbs td.low{background:var(--ok-bg)}.mr-sbs td.c:hover:not(.none){outline:1px solid var(--brand-2);outline-offset:-1px}.mr-sbs td.c:focus-visible{outline:2px solid var(--brand-2);outline-offset:-2px}';
   document.head.appendChild(s);
 })();
 
@@ -7339,13 +7342,15 @@ window.addEventListener('hashchange', () => {
 const MR_KINDS = ['ports', 'rates', 'suppliers'];   // import order: ports first, then the rates, then suppliers
 const MR_SHEETS = { ports: 'Catalogo_Ciudad_Puerto', rates: 'Matriz_Should_Cost', suppliers: 'Directorio_Proveedores' };   // the ONLY sheets that are ever read (Base_Tarifas never is)
 const MR_CHUNK = 1000;
+const MR_CONTRACTS_SHEET = 'Sheet1';   // ERP_contratos.xlsx (DEV\Netsuite\main_netsuite.py writes df.to_excel without a sheet name); read only by the Data tab's contracts card, never by the benchmark import
 const MR_COLS = {
   rates: ['Ciudad', 'Puerto_Destino_Normalizado', 'Fuente_Puerto', 'Pais', 'Tipo_Punto', 'N_Navieras', 'Confianza_Puerto', 'Nivel_Congestion_Portuaria', 'Categoria_Recurso', 'Subcategoria_Vehiculo', 'Idioma_Recurso', 'Unidad_Tarifa', 'Tramo_Traslado', 'Conteo_Muestras', 'P25_USD', 'P50_USD', 'P75_USD', 'Costo_Hora_P50_USD'],
   ports: ['Ciudad', 'Puerto_Destino_Normalizado', 'Fuente_Puerto', 'Pais', 'Tipo_Punto', 'N_Navieras', 'Servicios_Transporte', 'Servicios_Guia', 'Confianza_Puerto'],
-  suppliers: ['Proveedor', 'OTA Fuente', 'Puerto', 'Pais', 'Categoria', 'URL', 'Permiso_Acceso_Puerto']
+  suppliers: ['Proveedor', 'OTA Fuente', 'Puerto', 'Pais', 'Categoria', 'URL', 'Permiso_Acceso_Puerto'],
+  contracts: ['contrato_id', 'contrato', 'proveedor_id', 'proveedor', 'aprobacion', 'estado', 'pre_aprobado', 'fecha_inicio', 'fecha_fin', 'vigente', 'moneda', 'tipo_cambio', 'subsidiaria', 'responsable', 'memo', 'creado', 'modificado', 'linea', 'articulo_id', 'articulo', 'codigo_contrato', 'servicio', 'tarifa_usd', 'tarifa_moneda', 'horas_campo', 'horas_nombre', 'horas', 'tier_min', 'tier_max', 'capacidad_campo', 'capacidad_nombre', 'capacidad_pax', 'tipo_grupo', 'politica_cancelacion', 'puerto', 'pais', 'subregion', 'region', 'categoria', 'subcategoria', 'calidad_dato', 'fecha_extraccion']   // the 42 columns of erp_contratos, in its order (DEV\Netsuite\ERP_contratos.py COLUMNAS); NOT a kind of MR_KINDS
 };
-const MR_NUMCOLS = { rates: ['N_Navieras', 'Conteo_Muestras', 'P25_USD', 'P50_USD', 'P75_USD', 'Costo_Hora_P50_USD'], ports: ['N_Navieras', 'Servicios_Transporte', 'Servicios_Guia'], suppliers: [] };
-const MR_REQUIRED = { rates: ['Ciudad', 'P50_USD', 'Categoria_Recurso'], ports: ['Ciudad'], suppliers: ['Proveedor'] };
+const MR_NUMCOLS = { rates: ['N_Navieras', 'Conteo_Muestras', 'P25_USD', 'P50_USD', 'P75_USD', 'Costo_Hora_P50_USD'], ports: ['N_Navieras', 'Servicios_Transporte', 'Servicios_Guia'], suppliers: [], contracts: ['contrato_id', 'proveedor_id', 'tipo_cambio', 'linea', 'articulo_id', 'tarifa_usd', 'tarifa_moneda', 'horas_campo', 'horas_nombre', 'horas', 'tier_min', 'tier_max', 'capacidad_nombre', 'capacidad_pax'] };
+const MR_REQUIRED = { rates: ['Ciudad', 'P50_USD', 'Categoria_Recurso'], ports: ['Ciudad'], suppliers: ['Proveedor'], contracts: ['contrato', 'proveedor', 'tarifa_usd'] };
 const MR_STATUSES = [['new', 'New', ''], ['contacted', 'Contacted', 'info'], ['quoted', 'Quoted', 'info'], ['negotiating', 'Negotiating', 'warn'], ['selected', 'Selected', 'ok'], ['discarded', 'Discarded', 'bad']];
 const MR_CHANNELS = [['email', 'Email'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp'], ['web', 'Web form'], ['meeting', 'Meeting']];
 const MR_SUP_FIELDS = [['name', 'Name', 200], ['ota', 'Source (OTA / directory)', 80], ['port', 'Port', 100], ['country', 'Country', 80], ['category', 'Category', 80], ['url', 'Listing link (http/https)', 500], ['access', 'Port access permit', 200],
@@ -7488,10 +7493,10 @@ function mrBadge(vs) {
 }
 
 /* ---------- role / navigation ---------- */
-function mrTabsFor(role) { const t = [['benchmark', 'Benchmark'], ['compare', 'Side by side'], ['suppliers', 'Suppliers'], ['quotes', 'Quotes']]; if (role === 'admin') t.push(['data', 'Data']); return t; }
+function mrTabsFor(role) { const t = [['benchmark', 'Benchmark'], ['compare', 'Side by side'], ['suppliers', 'Suppliers'], ['contracts', 'Contracts'], ['quotes', 'Quotes']]; if (role === 'admin') t.push(['data', 'Data']); return t; }
 /* Role views. ADMIN sees everything. PROCUREMENT sees only Market Research (the procurement team's tool). HR sees only the HR work: Overview, Candidates, Careers, Hiring,
    Invite candidate, Meetings, Sourcing, Outreach and the Test catalog (no Market Research, no Settings, no Team). Any other role sees nothing. */
-const MR_HR_TABS = ['dash', 'cands', 'careers', 'hiring', 'new', 'meetings', 'sourcing', 'outreach', 'catalog'];
+const MR_HR_TABS = ['dash', 'cands', 'careers', 'hiring', 'new', 'meetings', 'sourcing', 'outreach', 'catalog', 'vendors'];   // 'vendors' = Contracted suppliers: the suppliers under a NetSuite contract and which to block (its own API, no prices or contacts)
 function mrTabAllowed(role, tab) { return role === 'admin' ? true : role === 'procurement' ? tab === 'market' : role === 'hr' ? MR_HR_TABS.indexOf(tab) >= 0 : false; }
 /* the tab a role may open: the one asked for when it is allowed, else its landing page (procurement: Market Research, everyone else: Overview) */
 function mrClampTab(role, tab) { return tab && mrTabAllowed(role, tab) ? tab : role === 'procurement' ? 'market' : 'dash'; }
@@ -7650,8 +7655,8 @@ function mrSharedStrings(xml, need) {   // only the strings the needed sheets us
   return out;
 }
 /* reads the named sheets of a workbook (File / Blob): {sheetName: [[cell, ...], ...]}. Any sheet outside MR_SHEETS (Base_Tarifas) is refused before anything is read. */
-async function mrReadSheets(file, wanted, onStep) {
-  wanted.forEach(n => { if (!mrSheetOk(n)) throw new Error('The sheet “' + n + '” is not part of this import.'); });
+async function mrReadSheets(file, wanted, onStep, extra) {   // extra = sheet names the caller may also read (the contracts card: Sheet1)
+  wanted.forEach(n => { if (!mrSheetOk(n) && (extra || []).indexOf(n) < 0) throw new Error('The sheet “' + n + '” is not part of this import.'); });
   const step = m => { if (onStep) onStep(m); };
   step('Opening the workbook…'); const ent = await mrZipDirectory(file), wbXml = await mrZipText(file, ent, 'xl/workbook.xml'); if (wbXml == null) throw new Error(MR_NOT_XLSX);
   const sheets = (wbXml.match(/<sheet\b[^>]*>/g) || []).map(t => ({ name: mrAttr(t, 'name'), rid: mrAttr(t, 'r:id') }));
@@ -7679,7 +7684,7 @@ function mrGridToRows(grid, kind) {
   const want = {}; cols.forEach(c => { want[mrHeaderKey(c)] = c; });
   let hi = -1, map = null;
   for (let i = 0; i < Math.min(grid.length, 25) && !map; i++) { const m = (grid[i] || []).map(h => want[mrHeaderKey(h)] || null); if (m.filter(Boolean).length >= Math.ceil(cols.length * 0.6)) { hi = i; map = m; } }
-  const sheet = MR_SHEETS[kind]; if (!map) throw new Error('The sheet “' + sheet + '” does not have the expected columns (' + cols.slice(0, 4).join(', ') + '…).');
+  const sheet = MR_SHEETS[kind] || MR_CONTRACTS_SHEET; if (!map) throw new Error('The sheet “' + sheet + '” does not have the expected columns (' + cols.slice(0, 4).join(', ') + '…).');
   const lost = MR_REQUIRED[kind].filter(c => map.indexOf(c) < 0); if (lost.length) throw new Error('The sheet “' + sheet + '” has no column ' + lost.join(', ') + '.');
   const num = MR_NUMCOLS[kind], rows = [];
   for (let r = hi + 1; r < grid.length; r++) {
@@ -7699,13 +7704,19 @@ function mrImportPlan(sets, size) {
   });
   return calls;
 }
+/* the calls of the contracts import: chunks of at most 1000 rows, reset ONLY on the first chunk (a full replace), nothing at all for an empty table (an empty file never wipes the contracts) */
+function mrContractsPlan(rows, size) {
+  size = Math.max(1, Math.min(MR_CHUNK, Math.floor(size) || MR_CHUNK)); const calls = [];
+  for (let i = 0, n = 0; rows && i < rows.length; i += size, n++) calls.push({ kind: 'contracts', reset: n === 0, rows: rows.slice(i, i + size), from: i, total: rows.length });
+  return calls;
+}
 /* ---------- individual rates (Base_Tarifas): a STREAMING reader. The sheet has ~74,000 rows, so it is never inflated into one string nor parsed into a DOM:
    the entry is inflated with DecompressionStream chunk by chunk, <row> elements are cut out of the text as they arrive (SAX-like), only the needed columns are decoded
    and rows are handed over 1000 at a time. This code runs ONLY when the person ticks "Individual rates" in the Data tab (mrReadSheets still refuses Base_Tarifas). ---------- */
 const MR_SAMPLES_SHEET = 'Base_Tarifas', MR_SAMPLE_FLAG = '_excluir_matriz';
 /* the headers of Base_Tarifas that the server reads (gas/MarketResearch.js mrImportSamples_); everything else in the sheet is never decoded */
 const MR_SAMPLE_COLS = ['Ciudad', 'Puerto_Destino_Normalizado', 'Pais', 'Fecha_Extraccion', 'Categoria_Recurso', 'Subcategoria_Vehiculo', 'Capacidad_Minima_Pax', 'Capacidad_Maxima_Pax', 'Idioma_Recurso', 'Unidad_Tarifa', 'Duracion_Horas', 'Tarifa_Bruta_Moneda_Local', 'Codigo_Moneda_Local',
-  'Tarifa_Neta_Estimada_USD', 'Tarifa_Bruta_USD', 'Tipo_Fuente', 'Nombre_Fuente', 'URL_Fuente', '_url', '_shore_name', '_nota', '_clase_vehiculo', 'Tramo_Traslado', MR_SAMPLE_FLAG];
+  'Tarifa_Neta_Estimada_USD', 'Tarifa_Bruta_USD', 'Tipo_Fuente', 'Nombre_Fuente', 'URL_Fuente', '_url', '_shore_name', '_nota', 'Tramo_Traslado', MR_SAMPLE_FLAG];
 const MR_SAMPLE_NUM = ['Capacidad_Minima_Pax', 'Capacidad_Maxima_Pax', 'Duracion_Horas', 'Tarifa_Bruta_Moneda_Local', 'Tarifa_Neta_Estimada_USD', 'Tarifa_Bruta_USD'];
 /* _excluir_matriz fails CLOSED (the same rule as the server): any non-empty value excludes the row, except an explicit no (0, false, no, n, falso, none, n/a, -) */
 function mrYes(v) {
@@ -8151,7 +8162,7 @@ function mrPlaceFromLabel(text) {
 }
 function mrPlaceFromLoc(l) { const p = l ? mrPlaceFromLabel(l.label) : null; if (p && l.key) p.key = String(l.key); return p; }
 /* what every call sends for a place */
-function mrPlaceReq(p, cap) { p = p || {}; const r = { port: String(p.port || p.city || ''), country: String(p.country || '') }; if (mrCapOk(cap)) r.cap = cap; return r; }   // cap (optional): one capacity band, see MR_CAPS
+function mrPlaceReq(p, cap, detail) { p = p || {}; const r = { port: String(p.port || p.city || ''), country: String(p.country || '') }; if (mrCapOk(cap)) r.cap = cap; if (detail === true) r.detail = true; return r; }   // cap (optional): one capacity band, see MR_CAPS; detail: the answer also says where each service's prices come from (sources and suppliers)
 function mrPlaceKey(p) { const r = mrPlaceReq(p); return mrNorm(r.port) + '|' + mrNorm(r.country); }
 /* the suggestions for what was typed: catalogue ports first, then the places typed before, then "+ Use 'X' as a new place" when the text is not exactly one of them */
 function mrPlaceOptions(ports, customs, q, limit) {
@@ -8280,6 +8291,54 @@ function mrCapBarHtml(b) {
   return '<div class="mr-capbar" role="group" aria-label="Capacity bands"><span class="mr-note">Capacity:</span>' + chip('', 'All', null) + MR_CAPS.filter(c => c[0]).map(c => chip(c[0], c[1], mrNum(cnt[c[0]]) || 0)).join('') + '</div>' +
     '<p class="mr-note" role="status" style="margin:6px 2px 0">Showing <b>' + esc(mrCapLabel(b.cap)) + '</b> only: ' + mrThousands(mrNum(b.cap_n) || 0) + ' of the ' + mrThousands(mrNum(b.cap_total) || 0) + ' individual rates of this port. These figures are computed from those rates, so they can differ from the all-capacities view, which uses the full benchmark file.</p>';
 }
+/* ---------- NetSuite contracts (api_mrContracts, api_mrContractLines, api_adminContractedVendors) ---------- */
+const MR_CT_STATUS = { active: ['Active', 'ok'], scheduled: ['Starts later', 'info'], pending: ['Pending approval', 'warn'], expired: ['Expired', ''], closed: ['Closed', ''], rejected: ['Rejected', 'bad'] };
+const MR_CT_FILTERS = [['live', 'Under contract now'], ['active', 'Active'], ['pending', 'Pending approval'], ['scheduled', 'Starts later'], ['expired', 'Expired'], ['closed', 'Closed'], ['rejected', 'Rejected'], ['', 'Any status']];
+/* how many vendors a status filter holds, from the counts of the answer ('live' = active + starts later + pending approval; '' = all) */
+function mrCtCount(counts, key) { counts = counts || {}; const n = k => Number(counts[k]) || 0; return key === 'live' ? n('active') + n('scheduled') + n('pending') : key === '' ? Object.keys(MR_CT_STATUS).reduce((a, k) => a + n(k), 0) : n(key); }
+/* a pending approval is dashed (a pattern, not only a colour) */
+const mrCtChip = status => { const m = MR_CT_STATUS[status]; return m ? '<span class="chip ' + m[1] + (status === 'pending' ? ' mr-ind' : '') + '">' + esc(m[0]) + '</span>' : ''; };
+function mrCtPeriod(c) { c = c || {}; const a = String(c.start || ''), b = String(c.end || ''); return a && b ? a + ' → ' + b : a ? 'from ' + a : b ? 'until ' + b : 'no dates'; }
+/* the supplier row's tag: the NetSuite vendor of the same name (the answer of api_mrSuppliers carries it as r.contract) */
+function mrCtTag(c) {
+  if (!c || !MR_CT_STATUS[c.status]) return '';
+  const nos = Array.isArray(c.numbers) ? c.numbers : [], tip = ['NetSuite vendor: ' + (c.name || ''), nos.length ? 'contract ' + nos.join(', ') + (c.contracts > nos.length ? ' +' + (c.contracts - nos.length) : '') : '', mrCtPeriod(c), (c.lines || 0) + ' line' + (c.lines === 1 ? '' : 's'), Array.isArray(c.ports) ? c.ports.join(', ') : ''].filter(Boolean).join(' · ');
+  return ' <span class="chip ' + MR_CT_STATUS[c.status][1] + (c.status === 'pending' ? ' mr-ind' : '') + '" title="' + esc(tip) + '">Contract · ' + esc(MR_CT_STATUS[c.status][0].toLowerCase()) + '</span>';
+}
+/* the "data check" of a contract line (calidad_dato of ERP_contratos): what does not add up between the item name and its fields */
+function mrCtFlags(t) { const w = { sin_capacidad: 'no capacity', horas_difieren: 'hours differ (name vs field)', capacidad_difiere: 'capacity differs (name vs field)' }; return String(t || '').split(/[;,|]/).map(x => w[mrHeaderKey(x)] || '').filter(Boolean).join(' · '); }
+/* a contract rate to the cent (mrMoney rounds from 100 up: 650.50 would read 651) */
+function mrMoney2(v) { const n = mrNum(v); if (n === null) return '—'; const p = n.toFixed(2).split('.'); return mrThousands(p[0]) + '.' + p[1]; }
+/* the "vs market" cell of a contract line (api_mrPortContracts line.compare): its price per hour against the benchmark's price per hour of the same class / unit */
+function mrCtCmpChip(c) {
+  if (!c) return ''; const d = mrNum(c.diff); if (d === null) return '';
+  const cls = d > 10 ? 'warn' : d < -10 ? 'ok' : 'info', tip = 'Contract ' + mrUsd(c.contract) + ' per hour vs market P50 ' + mrUsd(c.market) + ' per hour (' + (mrNum(c.n) === null ? '?' : c.n) + ' rates) · ' + mrServiceLabel(c.service || {});
+  return '<span class="chip ' + cls + '" title="' + esc(tip) + '">' + (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d) + '% ' + (d > 10 ? 'above' : d < -10 ? 'below' : 'in line') + '</span>';
+}
+/* why a contract line is NOT compared with the benchmark (plain words; '' when it is) */
+function mrCtWhy(l) {
+  l = l || {}; if (l.compare) return ''; const h = mrNum(l.hours);
+  return l.kind === 'per_passenger' ? 'Priced per person: not comparable with a vehicle or a guide rate' : l.kind === 'transfer' ? 'Transfers are not compared: the benchmark splits them by distance and the contract does not say it' :
+    l.kind === 'by_hours' ? 'Priced “by hours”: the contract does not say if the rate is per hour or for the whole service' : l.kind === 'other' ? 'Not a vehicle hire or a guide: nothing to compare with' :
+    /horas_difieren/.test(String(l.quality || '')) ? 'The hours in the item name and in the contract differ: check the line in NetSuite' :
+    !(h > 0) ? 'The line does not say its hours' : l.kind === 'guide' && h > 5 ? 'The benchmark has no guide rate for more than 5 hours' :
+    l.kind === 'guide' && h >= 3 ? 'No verdict for a guide of 3 to 5 hours: the benchmark’s half-day guide rates disagree with its hourly ones' :
+    'The benchmark has no rate per hour for this ' + (l.kind === 'vehicle' ? 'class of vehicle' : 'service') + ' and number of hours with 3 or more rates at this port';
+}
+function mrPerHour(usd, hours) { const u = mrNum(usd), h = mrNum(hours); return u !== null && h !== null && h > 0 ? Math.round(u / h * 100) / 100 : null; }
+/* the CSV of a list of vendors (api_mrContracts or api_adminContractedVendors rows); o.apps adds the suppliers of the app with the same name */
+function mrCtCsv(vendors, o) {
+  o = o || {}; const nos = v => (v.contracts || []).map(c => c.no).filter(Boolean).join(' / '), start = v => (v.contracts || []).reduce((a, c) => c.start && (!a || c.start < a) ? c.start : a, ''), end = v => (v.contracts || []).reduce((a, c) => c.end && c.end > a ? c.end : a, '');
+  const head = ['Supplier', 'Status', 'Contracts', 'First start', 'Last end', 'Contract lines', 'Ports', 'Countries', 'Categories'].concat(o.apps ? ['Supplier of the app'] : [], ['Do not contact']);
+  return mrCsv(head, (vendors || []).map(v => [v.name, (MR_CT_STATUS[v.status] || [''])[0], nos(v), start(v), end(v), mrNum(v.lines), (v.ports || []).join(' / '), (v.countries || []).join(' / '), (v.categories || []).join(' / ')].concat(o.apps ? [(v.suppliers || []).map(s => s.name).join(' / ')] : [], [v.blocked ? 'yes' : ''])));
+}
+/* where the prices of a service come from, as text (o = the `origins` of a service of api_mrBenchmark with detail): {src: "Viator 4, GetYourGuide 2 +1", sup: "Bay Vans (3), Roatan Tours SA +2"}; nSup = how many supplier names to show ('' when there are none) */
+function mrOriginsText(o, nSup) {
+  o = o || {}; const src = Array.isArray(o.sources) ? o.sources : [], sup = (Array.isArray(o.suppliers) ? o.suppliers : []).slice(0, nSup > 0 ? nSup : 99);
+  const more = (total, shown) => { const m = (mrNum(total) || 0) - shown; return m > 0 ? ' +' + m : ''; };
+  return { src: src.map(x => String(x.name || '?') + ' ' + (mrNum(x.n) === null ? '' : x.n)).join(', ').replace(/ +(,|$)/g, '$1') + (src.length ? more(o.sources_n, src.length) : ''),
+    sup: sup.map(x => String(x.name) + (mrNum(x.n) > 1 ? ' (' + x.n + ')' : '')).join(', ') + (sup.length ? more(o.suppliers_n, sup.length) : '') };
+}
 /* % above the cheapest price of the row (null for the cheapest itself or when there is nothing to compare with) */
 function mrSbsDiff(v, min) { v = mrNum(v); min = mrNum(min); return v === null || min === null || !(min > 0) || v <= min ? null : Math.round((v / min - 1) * 100); }
 /* cols = [{p (the place), b (the api_mrBenchmark answer | null)}] -> the rows of the side-by-side table: one per service (the key of the single-port table, "N/A" and blank are the same), cells[j] = that port's service or null,
@@ -8308,11 +8367,14 @@ function mrSbsSheet(cols, rows, cap) {
   const names = (cols || []).map(c => { const P = (c && c.b && c.b.port) || {}, p = (c && c.p) || {}, co = P.country || p.country || ''; return (P.port || mrPortLabel(p)) + (co ? ' (' + co + ')' : ''); });
   const columns = [{ key: 'resource', header: 'Resource', width: 20 }, { key: 'vehicle', header: 'Vehicle', width: 18 }, { key: 'unit', header: 'Rate unit', width: 20 }, { key: 'leg', header: 'Transfer distance', width: 22 }, { key: 'lang', header: 'Language', width: 16 }, { key: 'capacity', header: 'Capacity (people)', width: 18 }];
   const heads = { p25: 'P25 (USD)', p50: 'P50 (USD)', p75: 'P75 (USD)', n: 'Rates' };
-  names.forEach((nm, j) => ['p25', 'p50', 'p75', 'n'].forEach(k => columns.push({ key: k + j, header: nm + ' · ' + heads[k], type: 'number', fmt: k === 'n' ? 'int' : 'dec2' })));
+  names.forEach((nm, j) => {
+    ['p25', 'p50', 'p75', 'n'].forEach(k => columns.push({ key: k + j, header: nm + ' · ' + heads[k], type: 'number', fmt: k === 'n' ? 'int' : 'dec2' }));
+    [['src', 'Sources'], ['sup', 'Suppliers']].forEach(h => columns.push({ key: h[0] + j, header: nm + ' · ' + h[1], width: 30 }));   // where the prices come from and who is behind them
+  });
   columns.push({ key: 'cheapest', header: 'Cheapest port', width: 26 });
   return { name: 'Side by side', columns: columns, rows: (rows || []).map(r => {
     const o = { resource: mrCatLabel(r.s.category), vehicle: mrSubLabel(r.s.subcat), unit: mrUnitLabel(r.s.unit), leg: mrLegLabel(r.s.leg), lang: mrLangLabel(r.s.lang), capacity: mrCapLabel(cap) };
-    r.cells.forEach((s, j) => { o['p25' + j] = s ? mrNum(s.p25) : null; o['p50' + j] = s ? mrNum(s.p50) : null; o['p75' + j] = s ? mrNum(s.p75) : null; o['n' + j] = s ? mrNum(s.n) : null; });
+    r.cells.forEach((s, j) => { o['p25' + j] = s ? mrNum(s.p25) : null; o['p50' + j] = s ? mrNum(s.p50) : null; o['p75' + j] = s ? mrNum(s.p75) : null; o['n' + j] = s ? mrNum(s.n) : null; const g = s ? mrOriginsText(s.origins, 5) : { src: '', sup: '' }; o['src' + j] = g.src; o['sup' + j] = g.sup; });
     o.cheapest = r.best.map(j => names[j]).join(' / '); return o;
   }) };
 }
@@ -8341,7 +8403,7 @@ function mrSampleSheet(rows, o) {
     { key: 'usd', header: 'Price (USD)', type: 'number', fmt: 'dec2' }, { key: 'local', header: 'Price (local currency)', type: 'number', fmt: 'dec2' }, { key: 'currency', header: 'Currency' }, { key: 'sourceType', header: 'Source type' }, { key: 'source', header: 'Source', width: 24 }, { key: 'supplier', header: 'Supplier', width: 28 }, { key: 'tour', header: 'Tour / listing', width: 32 },
     { key: 'paxMin', header: 'People (min)', type: 'number', fmt: 'int' }, { key: 'paxMax', header: 'People (max)', type: 'number', fmt: 'int' }, { key: 'hours', header: 'Hours', type: 'number' }, { key: 'seen', header: 'Seen on', type: 'date' }, { key: 'url', header: 'Listing link', type: 'url', width: 36 }, { key: 'note', header: 'Note', width: 40, wrap: true },
     { key: 'category', header: 'Resource (in the file)', width: 20 }, { key: 'subcat', header: 'Vehicle (in the file)', width: 18 }, { key: 'unitRaw', header: 'Rate unit (in the file)', width: 22 }, { key: 'legRaw', header: 'Transfer leg (in the file)', width: 22 }, { key: 'langRaw', header: 'Language (in the file)', width: 16 }],
-  rows: (rows || []).map(r => ({ port: o.port, country: o.country, resource: mrCatLabel(r.category), vehicle: mrSubLabel(r.subcat), unit: mrUnitLabel(r.unit), leg: mrLegLabel(r.leg), lang: mrLangLabel(r.lang), usd: r.amount_usd, local: r.amount_local, currency: r.currency, sourceType: r.source_type, source: r.source_name, supplier: r.supplier_name, tour: r.shore_name,
+  rows: (rows || []).map(r => ({ port: r._port || o.port, country: r._country || o.country, resource: mrCatLabel(r.category), vehicle: mrSubLabel(r.subcat), unit: mrUnitLabel(r.unit), leg: mrLegLabel(r.leg), lang: mrLangLabel(r.lang), usd: r.amount_usd, local: r.amount_local, currency: r.currency, sourceType: r.source_type, source: r.source_name, supplier: r.supplier_name, tour: r.shore_name,
     paxMin: r.capacity_min, paxMax: r.capacity_max, hours: r.hours, seen: mrMs(r.seen_on) || (mrYmdOk(r.seen_on) ? r.seen_on : ''), url: r.url, note: r.note, category: mrNa(r.category) ? '' : r.category, subcat: mrNa(r.subcat) ? '' : r.subcat, unitRaw: mrNa(r.unit) ? '' : r.unit, legRaw: mrNa(r.leg) ? '' : r.leg, langRaw: mrNa(r.lang) ? '' : r.lang })) };
 }
 const MR_SRC_TEXT = { manual: 'Added by hand', ai: 'Found by AI', import: 'Imported' };
@@ -8464,7 +8526,7 @@ function mrAiNoteLeft(A, res) {
 function isProcRole() { return S.role === 'procurement'; }
 /* sidebar: a procurement user sees only Market Research (and Sign out); HR sees only the HR tools (no Market Research, Settings or Team); an admin sees everything */
 function mrShell() {
-  if (ADM.mrUser !== S.username) { ADM.mr = null; ADM.mrUser = S.username; }   // never show one person's loaded data to the next sign-in
+  if (ADM.mrUser !== S.username) { ADM.mr = null; ADM.vend = null; ADM.mrUser = S.username; }   // never show one person's loaded data to the next sign-in
   const tabs = $$('#admTabs .tab'), keys = tabs.map(b => b.dataset.tab), adminOnly = tabs.filter(b => b.hasAttribute('data-admin-only')).map(b => b.dataset.tab), vis = mrVisibleTabs(S.role, keys, adminOnly);
   tabs.forEach(b => b.classList.toggle('hidden', vis.indexOf(b.dataset.tab) < 0));
   const proc = isProcRole(), pw = $('#admPw'); if (pw) { pw.classList.toggle('hidden', false); if (proc) pw.onclick = mrMyPassword; }   // procurement changes its own password too (its own API: the HR / admin dialog calls api_adminChangePassword, which is staff_ only); runs after hiringShell, so it wins
@@ -8479,7 +8541,7 @@ async function mrMyPassword() {
   if (v.n !== v.r) return toast('The new passwords do not match.', 5000);
   try { await mrApi('api_mrChangePassword', v.c, v.n); toast('Password changed. Use the new one next time you sign in.', 5000); } catch (e) { mrFail(e); }
 }
-function mrState() { return ADM.mr || (ADM.mr = { tab: 'benchmark', run: 0, ports: null, portsInfo: null, port: null, cap: '', bench: null, benchSeq: 0, services: null, cmpKey: '', cmpCache: {}, sup: { port: null, category: '', status: '', source: '', q: '', offset: 0, limit: 100 }, qp: null, ro: null, timer: 0 }); }
+function mrState() { return ADM.mr || (ADM.mr = { tab: 'benchmark', run: 0, ports: null, portsInfo: null, port: null, cap: '', bench: null, benchSeq: 0, services: null, cmpKey: '', cmpCache: {}, sup: { port: null, category: '', status: '', source: '', contract: '', q: '', offset: 0, limit: 100 }, qp: null, ro: null, timer: 0 }); }
 /* the AI finder state lives with the page state (ADM.mr), so results survive a tab change; a call still running when the page is redrawn is cancelled (guard) */
 function mrAiState(st) { return st.ai || (st.ai = { open: false, places: [], roles: ['guide'], customRoles: [], lang: [], minSeats: '', engine: '', prog: null, busy: false, err: '', res: null, resFor: null, remaining: null, added: {}, adding: {}, guard: mrAiLatest() }); }
 const MR_STOP = { mrStop: true };
@@ -8574,7 +8636,7 @@ async function renderMarket(body, live = () => true) {
   if (keepTab) { const kb = $('#mrTabs [data-t="' + keepTab + '"]', body); if (kb && kb.focus) kb.focus(); }
   const ctx = { body, box: $('#mrBox', body), alive, st, live };
   try {
-    if (st.tab === 'compare') await mrTabSideBySide(ctx); else if (st.tab === 'suppliers') await mrTabSuppliers(ctx); else if (st.tab === 'quotes') await mrTabQuotes(ctx); else if (st.tab === 'data' && isAdminRole()) await mrTabData(ctx); else await mrTabBenchmark(ctx);
+    if (st.tab === 'compare') await mrTabSideBySide(ctx); else if (st.tab === 'suppliers') await mrTabSuppliers(ctx); else if (st.tab === 'contracts') await mrTabContracts(ctx); else if (st.tab === 'quotes') await mrTabQuotes(ctx); else if (st.tab === 'data' && isAdminRole()) await mrTabData(ctx); else await mrTabBenchmark(ctx);
   } catch (e) { const m = mrMsg(e); if (m && alive()) ctx.box.innerHTML = mrErr(m); }
 }
 
@@ -8639,7 +8701,7 @@ function mrDrawBench(ctx, host, p, b) {
   host.innerHTML = (b.stale ? mrStaleHtml() : '') + strip + mrCapBarHtml(b) +
     '<p class="mr-note" style="margin:8px 2px 0">' + (when ? esc(when) + '. ' : '') + 'Prices are USD and come from the imported benchmark; they are never put in supplier emails.</p><div id="mrWhere"></div>' +
     '<div class="mr-sec-h"><h3>Rate ranges by service</h3><div class="mr-legend"><span>Click a row for the individual rates</span><span><i class="b"></i>P25 to P75</span><span><i class="d"></i>P50 (median)</span></div></div><div class="mr-chart" id="mrChart"></div>' +
-    '<div class="mr-sec-h"><h3>All rates</h3><div class="toolbar" style="margin:0">' + srtSearchHtml('mr-bench', 'Filter services…', 'Filter the services of this port', 'mrQ') + '<span class="hint" id="mrCnt"></span><button class="btn sm" id="mrXlsx" title="Excel workbook: the services, the individual rates, the suppliers and the quotes of this port">⬇ Export Excel</button><button class="btn sm" id="mrCsv">⬇ Export CSV</button></div></div><div id="mrT"></div>';
+    '<div class="mr-sec-h"><h3>All rates</h3><div class="toolbar" style="margin:0">' + srtSearchHtml('mr-bench', 'Filter services…', 'Filter the services of this port', 'mrQ') + '<span class="hint" id="mrCnt"></span><button class="btn sm" id="mrXlsx" title="Excel workbook: the services, the individual rates, the suppliers and the quotes of this port">⬇ Export Excel</button><button class="btn sm" id="mrCsv">⬇ Export CSV</button></div></div><div id="mrT"></div><div id="mrPC"></div>';
   const matches = () => services.filter(s => srtMatch(srtQ('mr-bench'), [s.category, mrCatLabel(s.category), s.subcat, mrSubLabel(s.subcat), s.lang, mrLangLabel(s.lang), s.unit, mrUnitLabel(s.unit), s.leg, mrLegLabel(s.leg)]));
   const drawChart = list => {
     const el = $('#mrChart', host); if (!el) return;
@@ -8675,9 +8737,10 @@ function mrDrawBench(ctx, host, p, b) {
     st.ro.observe($('#mrChart', host));
   }
   mrWhereLoad(ctx, host, p, P);
+  mrPortContractsLoad(ctx, host, p, P);
 }
 /* ===================== Ports side by side ===================== */
-const mrSbsState = st => st.sbs || (st.sbs = { ports: [], cap: '', every: false, cache: {}, ver: 0, seq: 0 });
+const mrSbsState = st => st.sbs || (st.sbs = { ports: [], cap: '', every: false, origins: true, cache: {}, ver: 0, seq: 0 });
 /* up to MR_SBS_MAX ports, one api_mrBenchmark each (the capacity band chosen is sent to all of them): one row per service, one column per port, the cheapest P50 of the row marked.
    A cell opens the individual rates behind that figure. The answers are kept per port + capacity until the benchmark data is imported again. */
 async function mrTabSideBySide(ctx) {
@@ -8686,7 +8749,8 @@ async function mrTabSideBySide(ctx) {
   if (!st.ports.length) { box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in the <b>Data</b> tab to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>'; return; }
   const sb = mrSbsState(st), ver = (st.portsInfo && st.portsInfo.updated_ms) || 0; if (sb.ver !== ver) { sb.cache = {}; sb.ver = ver; }
   box.innerHTML = '<div class="toolbar mr-bar">' + mrComboHtml('mrSbsAdd', 'Add a port or place to compare…', 'Add a port to compare', '') + mrCapSelect('mrSbsCap', sb.cap) +
-    '<label class="mr-chk" style="margin:0;align-items:center"><input type="checkbox" id="mrSbsEvery"' + (sb.every ? ' checked' : '') + '> <span>Only services every port has</span></label><span class="hint" id="mrSbsHint" style="padding-top:9px"></span></div>' +
+    '<label class="mr-chk" style="margin:0;align-items:center"><input type="checkbox" id="mrSbsEvery"' + (sb.every ? ' checked' : '') + '> <span>Only services every port has</span></label>' +
+    '<label class="mr-chk" style="margin:0;align-items:center"><input type="checkbox" id="mrSbsOrg"' + (sb.origins ? ' checked' : '') + '> <span>Show origin and suppliers</span></label><span class="hint" id="mrSbsHint" style="padding-top:9px"></span></div>' +
     '<div class="mr-sbs-chips" id="mrSbsChips"></div><div id="mrSbs"></div>';
   const host = $('#mrSbs', box), chips = $('#mrSbsChips', box); let cols = [], shown = [];
   const portName = (c, j) => ((c.b && c.b.port && c.b.port.port) || mrPortLabel(c.p || sb.ports[j]));
@@ -8694,11 +8758,15 @@ async function mrTabSideBySide(ctx) {
     chips.innerHTML = sb.ports.map((p, i) => '<span class="chip mr-rc">' + esc(mrPortLabel(p)) + (p.country && !p.custom ? ' <small>' + esc(p.country) + '</small>' : '') + ' <button type="button" data-rm="' + i + '" aria-label="Remove ' + esc(mrPortLabel(p)) + '">✕</button></span>').join(' ');
     $('#mrSbsHint', box).textContent = sb.ports.length + ' of ' + MR_SBS_MAX + ' ports';
   };
+  const orgLines = s => {   // where the prices come from (OTA / direct sources) and who is behind them (the suppliers with most rates)
+    if (!sb.origins || !s.origins) return ''; const g = mrOriginsText(s.origins, 3);
+    return (g.src ? '<small class="o" title="Where these prices come from: source and number of rates">' + esc(g.src) + '</small>' : '') + (g.sup ? '<small class="o" title="Suppliers behind these prices (number of rates)">' + esc(g.sup) + '</small>' : '');
+  };
   const cell = (r, ri, j) => {
     const s = r.cells[j]; if (!s || mrNum(s.p50) === null) return '<td class="c none">—</td>';
     const best = r.best.indexOf(j) >= 0, d = r.have > 1 ? mrSbsDiff(s.p50, r.min) : null;
     return '<td class="c' + (best ? ' low' : '') + '" tabindex="0" data-r="' + ri + '" data-j="' + j + '" title="Click for the individual rates"><b>' + esc(mrUsd(s.p50)) + '</b><small>' + esc(mrUsd(s.p25) + ' – ' + mrUsd(s.p75) + ' · ' + (s.n == null ? '?' : s.n) + ' rate' + (s.n === 1 ? '' : 's')) + '</small>' +
-      (best ? '<small class="g">Cheapest</small>' : d !== null ? '<small>+' + d + '% vs cheapest</small>' : '') + '</td>';
+      (best ? '<small class="g">Cheapest</small>' : d !== null ? '<small>+' + d + '% vs cheapest</small>' : '') + orgLines(s) + '</td>';
   };
   const drawTable = () => {
     const q = srtQ('mr-sbs'), all = mrSbsBuild(cols, { every: sb.every });
@@ -8712,6 +8780,24 @@ async function mrTabSideBySide(ctx) {
       (shown.length ? shown.map((r, ri) => '<tr><td class="svc" title="' + esc(mrServiceRaw(r.s)) + '">' + esc(mrServiceLabel(r.s)) + '</td>' + cols.map((c, j) => cell(r, ri, j)).join('') + '</tr>').join('')
         : '<tr><td colspan="' + (cols.length + 1) + '" class="empty">' + (all.length ? 'No services match your filter.' : sb.every ? 'No service is published at every port. Untick “Only services every port has” to see them all.' : sb.cap ? 'No rates for this capacity at these ports.' : 'No services to show.') + '</td></tr>') + '</tbody></table></div>';
   };
+  let exporting = false;
+  const exportXlsx = async () => {   // the sheet of the table + "Rates detail": every individual rate of the services shown, with its source, supplier, tour and link
+    if (exporting) return; exporting = true; const bo = busyOverlay('Preparing the Excel file…'), notes = [], rows = []; let truncated = false;
+    try {
+      const keys = new Set(shown.map(r => r.key));
+      for (const c of cols) {
+        if (!c.b || !c.b.found) continue;
+        const P = c.b.port || {}, port = { port: P.port || (c.p && c.p.port) || '', country: P.country || (c.p && c.p.country) || '' };
+        try {
+          const r = await mrSamplesAll(mrApi, port, null, { all: true, band: sb.cap, onPage: n => bo.set('Reading the individual rates of ' + port.port + '… ' + mrThousands(n)) });
+          r.rows.filter(x => keys.has(mrSvcMatchKey(x))).forEach(x => rows.push(Object.assign({}, x, { _port: port.port, _country: port.country }))); if (r.truncated) truncated = true;
+        } catch (e) { if (e === MR_STOP || (e && e.mrStop)) throw e; notes.push(port.port); }
+      }
+      const sheets = [mrSbsSheet(cols, shown, sb.cap)]; if (rows.length) sheets.push(mrSampleSheet(rows, {}));
+      bo.close(); xlsxDownload(xlsxFileName('benchmark side by side'), sheets);
+      toast('Excel file ready: ' + shown.length + ' service' + (shown.length === 1 ? '' : 's') + ' at ' + cols.length + ' port' + (cols.length === 1 ? '' : 's') + (rows.length ? ', ' + mrThousands(rows.length) + ' individual rates with their source and supplier' : '') + (truncated ? ' (a port with more than ' + mrThousands(MR_XLSX_SAMPLE_CAP) + ' rates is cut at that many)' : '') + (notes.length ? '. Could not read the individual rates of ' + notes.join(', ') : '') + '.', 9000);
+    } catch (e) { bo.close(); mrFail(e); } finally { exporting = false; }
+  };
   const draw = () => {
     if (!sb.ports.length) {
       const pop = mrPopular(st.ports, 8);
@@ -8720,14 +8806,14 @@ async function mrTabSideBySide(ctx) {
       host.onclick = e => { const b = e.target.closest('[data-pi]'); const p = b && pop[+b.dataset.pi]; if (p) add(p); }; host.onkeydown = host.oninput = null; return;
     }
     const capNote = sb.cap ? '<p class="mr-note" role="status" style="margin:8px 2px 0">Capacity <b>' + esc(mrCapLabel(sb.cap)) + '</b>: computed from the individual rates of each port that say how many people they are for' + (cols.length ? ' (' + cols.map((c, j) => esc(portName(c, j)) + ' ' + (c.b && c.b.found ? mrThousands(c.b.cap_n || 0) + ' of ' + mrThousands(c.b.cap_total || 0) : '—')).join(' · ') + ')' : '') + '. They can differ from the all-capacities view, which uses the full benchmark file.</p>' : '';
-    host.innerHTML = (cols.some(c => c.b && c.b.stale) ? mrStaleHtml() : '') + capNote + '<p class="mr-note" style="margin:8px 2px 0">Prices are USD, P50 (median) with P25 – P75 under it. The cheapest P50 of each service is marked. Click a figure for the individual rates behind it.</p>' +
+    host.innerHTML = (cols.some(c => c.b && c.b.stale) ? mrStaleHtml() : '') + capNote + '<p class="mr-note" style="margin:8px 2px 0">Prices are USD, P50 (median) with P25 – P75 under it. The cheapest P50 of each service is marked. Click a figure for the individual rates behind it.' + (sb.origins ? ' Under each figure: the sources of its rates (with how many) and the suppliers with most rates.' : '') + '</p>' +
       '<div class="mr-sec-h"><h3>Rates side by side</h3><div class="toolbar" style="margin:0">' + srtSearchHtml('mr-sbs', 'Filter services…', 'Filter the services', 'mrSbsQ') + '<span class="hint" id="mrSbsCnt"></span><button class="btn sm" id="mrSbsX" title="Excel workbook with the services listed now">⬇ Export Excel</button><button class="btn sm" id="mrSbsC">⬇ Export CSV</button></div></div><div id="mrSbsT"></div>';
     drawTable();
     host.oninput = e => { if (e.target.id === 'mrSbsQ') { srtQ('mr-sbs', e.target.value); drawTable(); } };
     const open = td => { const r = td && shown[+td.dataset.r], c = r && cols[+td.dataset.j]; if (r && c && c.b && c.b.found) mrRateModal(ctx, c.p, c.b.port || c.p, r.cells[+td.dataset.j], sb.cap); };
     host.onkeydown = e => { if (e.key !== 'Enter' && e.key !== ' ') return; const td = e.target.closest ? e.target.closest('td[data-r]') : null; if (!td || e.target !== td) return; e.preventDefault(); open(td); };
     host.onclick = e => {
-      if (e.target.closest('#mrSbsX')) { const out = xlsxDownload(xlsxFileName('benchmark side by side'), [mrSbsSheet(cols, shown, sb.cap)]); toast('Excel file ready: ' + shown.length + ' service' + (shown.length === 1 ? '' : 's') + ' at ' + cols.length + ' port' + (cols.length === 1 ? '' : 's') + '.', 5000); return; }
+      if (e.target.closest('#mrSbsX')) { exportXlsx(); return; }
       if (e.target.closest('#mrSbsC')) { const sh = mrSbsSheet(cols, shown, sb.cap); mrDownload('benchmark-side-by-side.csv', mrCsv(sh.columns.map(c => c.header), sh.rows.map(r => sh.columns.map(c => r[c.key])))); return; }
       open(e.target.closest('td[data-r]'));
     };
@@ -8738,7 +8824,7 @@ async function mrTabSideBySide(ctx) {
     host.innerHTML = mrSpin('Comparing ' + sb.ports.length + ' port' + (sb.ports.length === 1 ? '' : 's') + '…');
     const got = await Promise.all(sb.ports.map(async p => {
       const k = mrPlaceKey(p) + '#' + sb.cap; if (sb.cache[k]) return { p: p, b: sb.cache[k] };
-      try { const b = await mrApi('api_mrBenchmark', mrPlaceReq(p, sb.cap)); sb.cache[k] = b; return { p: p, b: b }; } catch (e) { if (e === MR_STOP || (e && e.mrStop)) return null; return { p: p, b: null, err: mrMsg(e) }; }
+      try { const b = await mrApi('api_mrBenchmark', mrPlaceReq(p, sb.cap, true)); sb.cache[k] = b; return { p: p, b: b }; } catch (e) { if (e === MR_STOP || (e && e.mrStop)) return null; return { p: p, b: null, err: mrMsg(e) }; }
     }));
     if (!alive() || seq !== sb.seq || !host.isConnected || got.some(x => !x)) return; cols = got; draw();
   };
@@ -8750,8 +8836,29 @@ async function mrTabSideBySide(ctx) {
   mrComboBind(box, 'mrSbsAdd', Object.assign(mrComboFree(st), { multi: true, onPick: add, onClear: () => {}, current: () => null }));
   $('#mrSbsCap', box).onchange = e => { sb.cap = mrCapOk(e.target.value); loadAll(); };
   $('#mrSbsEvery', box).onchange = e => { sb.every = !!e.target.checked; if (cols.length) draw(); };
+  $('#mrSbsOrg', box).onchange = e => { sb.origins = !!e.target.checked; if (cols.length) draw(); };
   chips.onclick = e => { const b = e.target.closest('[data-rm]'); if (!b) return; sb.ports.splice(+b.dataset.rm, 1); loadAll(); };
   loadAll();
+}
+
+/* "Contracts at this port": the NetSuite contract lines of the port next to its benchmark (api_mrPortContracts). Nothing is drawn when no contracts were imported (or the server does not know them yet).
+   A comparison is only drawn where it is safe: the price per hour of a vehicle hire (or of a guide of less than 3 hours) whose hours can be trusted, against the benchmark's price per hour of the same class / unit, with 3 or more rates. */
+async function mrPortContractsLoad(ctx, host, p, P) {
+  const seq = ctx.st.benchSeq, box = $('#mrPC', host); if (!box) return;   // THIS port's box and which port this is: a slower answer for an older port is dropped
+  let r; try { r = await mrApi('api_mrPortContracts', { port: P.port || p.port || p.city, country: P.country || p.country || '' }); } catch (e) { return; }   // optional
+  if (!ctx.alive() || !host.isConnected || seq !== ctx.st.benchSeq || !box.isConnected || !r || !r.imported) return;
+  const lines = Array.isArray(r.lines) ? r.lines : [], LIVE = ['active', 'scheduled', 'pending']; let live = true;
+  const draw = () => {
+    const shown = lines.filter(l => !live || LIVE.indexOf(l.status) >= 0);
+    box.innerHTML = '<div class="mr-sec-h"><h3>Contracts at this port</h3><div class="toolbar" style="margin:0"><label class="mr-chk" style="margin:0;align-items:center"><input type="checkbox" id="mrPCl"' + (live ? ' checked' : '') + '> <span>Only live contracts (active, starting later or pending approval)</span></label></div></div>' +
+      (lines.length ? '<p class="mr-note" style="margin:0 2px 8px">' + mrThousands(r.live || 0) + ' live contract line' + (r.live === 1 ? '' : 's') + ' of ' + mrThousands(r.total || 0) + '; ' + mrThousands(r.comparable || 0) + ' compared with this port’s benchmark: only a vehicle hire, or a guide of less than 3 hours, whose hours are reliable, against the benchmark’s price per hour (3 or more rates). Transfers, per-person prices, “by hours” items and guides of 3 hours or more are not compared. A contract that is pending approval is not a signed rate yet. Rates in USD.' + (r.total > lines.length ? ' Showing the first ' + mrThousands(lines.length) + '.' : '') + '</p>' +
+        (shown.length ? '<div class="tbl-wrap"><table class="list mr-ct"><thead><tr><th>Supplier</th><th>Status</th><th>Item</th><th>People</th><th>Hours</th><th>Rate (USD)</th><th>USD / hour</th><th>Vs market</th><th>Valid</th><th>Data check</th></tr></thead><tbody>' +
+          shown.map(l => '<tr><td><b>' + esc(l.vendor) + '</b><div class="hint">contract ' + esc(l.contract) + '</div></td><td>' + mrCtChip(l.status) + '</td><td title="' + esc([l.category, l.subcat, l.group].filter(Boolean).join(' · ')) + '">' + esc(l.item || l.service || '—') + '</td><td class="n">' + esc(l.pax == null ? '—' : l.pax) + '</td><td class="n">' + esc(l.hours == null ? '—' : l.hours) + '</td>' +
+            '<td class="n">' + esc(mrMoney2(l.usd)) + '</td><td class="n">' + esc(mrMoney2(l.per_hour)) + '</td><td>' + (l.compare ? mrCtCmpChip(l.compare) : '<span class="muted" tabindex="0" role="note" title="' + esc(mrCtWhy(l)) + '" aria-label="' + esc('Not compared: ' + mrCtWhy(l)) + '">—</span>') + '</td><td class="hint">' + esc(mrCtPeriod(l)) + '</td><td class="hint">' + esc(mrCtFlags(l.quality)) + '</td></tr>').join('') + '</tbody></table></div>' :
+          '<div class="card empty">No live contract at this port. Untick the box to see the closed or expired ones.</div>') : '<div class="card empty">No NetSuite contract lines at this port.</div>');
+    $('#mrPCl', box).onchange = e => { live = !!e.target.checked; draw(); };
+  };
+  draw();
 }
 
 /* the ports of the same country that do have benchmark data (api_mrNearbyPorts): chips under the "No benchmark data" message */
@@ -8808,27 +8915,152 @@ async function mrRateModal(ctx, p, P, s, cap) {   // cap (optional): the capacit
   };
 }
 
+/* ===================== Contracts (NetSuite) ===================== */
+const mrCtState = st => st.ct || (st.ct = { q: '', status: 'live', tracked: '', offset: 0, limit: 50, seq: 0 });
+/* the suppliers under a NetSuite purchase contract (api_mrContracts): who, in which status, since when, where, and whether the app already tracks them as a supplier. A row opens the contract lines with their rates. */
+async function mrTabContracts(ctx) {
+  const { box, alive, st } = ctx, f = mrCtState(st);
+  box.innerHTML = '<div class="toolbar mr-bar"><input type="search" id="mrCq" class="srt-q" placeholder="Search supplier, contract number, port, category…" aria-label="Search the contracts" value="' + esc(f.q) + '" autocomplete="off">' +
+    '<select id="mrCs" aria-label="Contract status" style="width:auto"></select><select id="mrCt" aria-label="Supplier of the app" style="width:auto"><option value="">Supplier of the app: any</option><option value="yes">Also a supplier of the app</option><option value="no">Not a supplier of the app yet</option></select>' +
+    '<span class="sp"></span><span class="hint" id="mrCn"></span><button class="btn" id="mrCx" title="CSV of the suppliers with these filters">⬇ Export CSV</button></div><div id="mrCl"></div><div class="mr-pager hidden" id="mrCpg"></div>';
+  const list = $('#mrCl', box); let rows = [], total = 0, counts = {}, lines = 0, ms = 0, seq = 0;
+  $('#mrCt', box).value = f.tracked;
+  const ask = o => mrApi('api_mrContracts', Object.assign({ q: f.q, status: f.status, tracked: f.tracked, limit: f.limit, offset: f.offset }, o || {}));
+  const drawStatus = () => { $('#mrCs', box).innerHTML = MR_CT_FILTERS.map(o => mrOpt(o[0], o[1] + (lines ? ' (' + mrThousands(mrCtCount(counts, o[0])) + ')' : ''), f.status === o[0])).join(''); };
+  const draw = () => {
+    $('#mrCn', box).textContent = mrThousands(total) + ' supplier' + (total === 1 ? '' : 's') + (ms ? ' · NetSuite data ' + mrAgo(ms).toLowerCase() : '');
+    list.innerHTML = rows.length ? '<div class="tbl-wrap"><table class="list mr-ct"><thead><tr><th>Supplier</th><th>Status</th><th>Contracts</th><th>Ports</th><th>Categories</th><th>Lines</th><th>In the app</th><th></th></tr></thead><tbody>' +
+      rows.map((v, i) => '<tr class="click" tabindex="0" data-v="' + i + '" title="Click for the contract lines and their rates"><td><b>' + esc(v.name) + '</b>' + (v.blocked ? ' <span class="chip bad" title="On the do-not-contact list">Do not contact</span>' : '') + '</td><td>' + mrCtChip(v.status) + '</td>' +
+        '<td>' + v.contracts.slice(0, 3).map(c => esc(c.no || c.id) + ' <span class="hint">' + esc(mrCtPeriod(c)) + '</span>').join('<br>') + (v.contracts.length > 3 ? '<br><span class="hint">+' + (v.contracts.length - 3) + ' more</span>' : '') + '</td>' +
+        '<td>' + esc(v.ports.slice(0, 3).join(', ')) + (v.ports.length > 3 ? ' <span class="hint">+' + (v.ports.length - 3) + '</span>' : '') + '</td><td>' + esc(v.categories.slice(0, 2).join(', ')) + '</td><td class="n">' + esc(mrThousands(v.lines)) + '</td>' +
+        '<td>' + (v.suppliers.length ? v.suppliers.slice(0, 2).map(s => '<span title="' + esc(s.name + (s.port ? ' · ' + s.port : '')) + '">' + esc(s.name) + '</span> ' + mrStatChip(s.status)).join('<br>') + (v.suppliers.length > 2 ? '<br><span class="hint">…</span>' : '') : '<span class="muted">—</span>') + '</td>' +
+        '<td><button type="button" class="btn sm" data-v="' + i + '" aria-label="Contract lines of ' + esc(v.name) + '">Rates</button></td></tr>').join('') + '</tbody></table></div>' :
+      '<div class="card empty">' + (lines ? 'No supplier matches these filters.' : isAdminRole() ? 'No contracts yet. Import <b>ERP_contratos.xlsx</b> in the <b>Data</b> tab.' : 'No contracts yet. An admin has to import the NetSuite contracts first (Market Research &gt; Data).') + '</div>';
+    const pg = $('#mrCpg', box); pg.classList.toggle('hidden', total <= f.limit);
+    pg.innerHTML = total <= f.limit ? '' : '<button type="button" class="btn sm" data-pg="-1"' + (f.offset <= 0 ? ' disabled' : '') + '>← Previous</button><span class="hint">' + mrThousands(f.offset + 1) + '–' + mrThousands(Math.min(total, f.offset + f.limit)) + ' of ' + mrThousands(total) + '</span><button type="button" class="btn sm" data-pg="1"' + (f.offset + f.limit >= total ? ' disabled' : '') + '>Next →</button>';
+  };
+  const load = async () => {
+    const my = ++seq; list.innerHTML = mrSpin('Loading the contracts…');
+    let r; try { r = await ask(); } catch (e) { const m = mrMsg(e); if (m && alive() && my === seq) list.innerHTML = mrErr(m); return; }
+    if (!alive() || my !== seq) return;
+    rows = Array.isArray(r.vendors) ? r.vendors : []; total = Number(r.total) || 0; counts = r.counts || {}; lines = Number(r.lines) || 0; ms = mrMs(r.updated_ms); drawStatus(); draw();
+  };
+  list.onclick = e => { const b = e.target.closest('[data-v]'); const v = b && rows[+b.dataset.v]; if (v) mrCtLinesModal(ctx, v); };
+  list.onkeydown = e => { if (e.key !== 'Enter' && e.key !== ' ') return; const tr = e.target.closest ? e.target.closest('tr[data-v]') : null; if (!tr || e.target !== tr) return; e.preventDefault(); const v = rows[+tr.dataset.v]; if (v) mrCtLinesModal(ctx, v); };
+  $('#mrCpg', box).onclick = e => { const b = e.target.closest('[data-pg]'); if (!b || b.disabled) return; f.offset = Math.max(0, f.offset + (+b.dataset.pg) * f.limit); load(); };
+  $('#mrCq', box).oninput = e => { f.q = e.target.value; f.offset = 0; clearTimeout(st.timer); st.timer = setTimeout(load, 250); };
+  $('#mrCs', box).onchange = e => { f.status = e.target.value; f.offset = 0; load(); };
+  $('#mrCt', box).onchange = e => { f.tracked = e.target.value; f.offset = 0; load(); };
+  $('#mrCx', box).onclick = async () => {
+    const bo = busyOverlay('Preparing the CSV…'), all = [];
+    try { for (let off = 0; off < 5000; off += 200) { const r = await ask({ limit: 200, offset: off }); const v = Array.isArray(r.vendors) ? r.vendors : []; v.forEach(x => all.push(x)); if (v.length < 200 || all.length >= (Number(r.total) || 0)) break; } bo.close(); mrDownload('contracted-suppliers.csv', mrCtCsv(all, { apps: true })); toast(all.length + ' supplier' + (all.length === 1 ? '' : 's') + ' exported.', 4000); }
+    catch (e) { bo.close(); mrFail(e); }
+  };
+  load();
+}
+/* the contract lines of one vendor with their rates (api_mrContractLines): contract, status, port, item, capacity, hours, rate, rate per hour, validity and what does not add up in NetSuite */
+async function mrCtLinesModal(ctx, v) {
+  const ov = mrOverlay('<div class="mr-mh"><div><h3>' + esc(v.name) + '</h3><div class="hint">' + mrCtChip(v.status) + ' ' + esc(v.contracts.length + ' contract' + (v.contracts.length === 1 ? '' : 's') + ' · ' + v.lines + ' line' + (v.lines === 1 ? '' : 's')) + '</div></div>' +
+    '<div class="mr-mact"><button class="btn sm" id="mrLx">⬇ Export CSV</button><button class="btn sm" id="mrLc">Close</button></div></div>' +
+    '<p class="mr-note" style="margin:10px 0 0">Rates in USD as NetSuite holds them. A contract that is pending approval is not a signed rate yet. The rate per hour is only shown for a vehicle hire or a guide whose hours are reliable.</p>' +
+    '<div class="toolbar" style="margin:8px 0 0"><input type="search" id="mrLq" class="srt-q" placeholder="Filter by contract, port, item…" aria-label="Filter the contract lines" autocomplete="off"><span class="hint" id="mrLn"></span></div><div id="mrLt" aria-live="polite">' + mrSpin('Loading the contract lines…') + '</div>', 'ctl');
+  if (!ov) return;
+  const root = ov.m, alive = () => root.isConnected, host = $('#mrLt', root); let lines = [], shown = [];
+  $('#mrLc', root).onclick = ov.close;
+  const draw = () => {
+    const q = $('#mrLq', root).value; shown = lines.filter(l => srtMatch(q, [l.contract, l.port, l.country, l.item, l.service, l.category, l.subcategory, l.status]));
+    $('#mrLn', root).textContent = shown.length === lines.length ? lines.length + ' lines' : shown.length + ' of ' + lines.length;
+    host.innerHTML = shown.length ? '<div class="tbl-wrap"><table class="list mr-ct"><thead><tr><th>Contract</th><th>Status</th><th>Port</th><th>Item</th><th>People</th><th>Hours</th><th>Rate (USD)</th><th>USD / hour</th><th>Valid</th><th>Data check</th></tr></thead><tbody>' +
+      shown.map(l => '<tr><td>' + esc(l.contract) + '</td><td>' + mrCtChip(l.status) + '</td><td>' + esc([l.port, l.country].filter(Boolean).join(', ') || '—') + '</td><td title="' + esc([l.category, l.subcategory, l.group].filter(Boolean).join(' · ')) + '">' + esc(l.item || l.service || '—') + '</td><td class="n">' + esc(l.capacity == null ? '—' : l.capacity) + '</td><td class="n">' + esc(l.hours == null ? '—' : l.hours) + '</td>' +
+        '<td class="n" title="' + esc(l.rate_currency == null ? '' : l.rate_currency + ' ' + (l.currency || '')) + '">' + esc(mrMoney2(l.rate_usd)) + '</td><td class="n">' + esc(mrMoney2(l.per_hour)) + '</td><td class="hint">' + esc(mrCtPeriod(l)) + '</td><td class="hint">' + esc(mrCtFlags(l.quality) || '') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="empty">No line matches your filter.</div>';
+  };
+  try { const r = await mrApi('api_mrContractLines', v.id ? { vendor_id: v.id } : { vendor: v.name }); if (!alive()) return; lines = Array.isArray(r.lines) ? r.lines : []; if (r.total > lines.length) host.insertAdjacentHTML('beforebegin', '<p class="mr-note">Showing the first ' + mrThousands(lines.length) + ' of ' + mrThousands(r.total) + ' lines.</p>'); draw(); }
+  catch (e) { const m = mrMsg(e); if (m && alive()) host.innerHTML = mrErr(m); }
+  $('#mrLq', root).oninput = () => draw();
+  $('#mrLx', root).onclick = () => mrDownload('contract-lines-' + String(v.name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 40) + '.csv',
+    mrCsv(['Contract', 'Status', 'Approval', 'Port', 'Country', 'Item', 'Category', 'Subcategory', 'Group', 'People', 'Hours', 'Rate (USD)', 'USD per hour', 'Rate (contract currency)', 'Currency', 'Start', 'End', 'Data check'],
+      shown.map(l => [l.contract, (MR_CT_STATUS[l.status] || [''])[0], l.approval, l.port, l.country, l.item, l.category, l.subcategory, l.group, mrNum(l.capacity), mrNum(l.hours), mrNum(l.rate_usd), mrNum(l.per_hour), mrNum(l.rate_currency), l.currency, l.start, l.end, mrCtFlags(l.quality)])));
+}
+
+/* ===================== Contracted suppliers (HR and admin) ===================== */
+/* HR does not use Market Research. This page has its own API (api_adminContractedVendors, guard staff_ = admin + HR) that returns NO prices, contact details or notes, and blocking is the do-not-contact list
+   of Sourcing (api_adminBlacklistAdd / api_adminBlacklistRemove, the same guard) with the supplier's name. It never calls api_mr*: mrApi would sign an HR user out on a "Not allowed". */
+const vendState = () => ADM.vend || (ADM.vend = { q: '', status: 'live', blocked: '', data: null, run: 0 });
+async function renderVendors(body, live = () => true) {
+  const st = vendState(), run = ++st.run, alive = () => live() && st.run === run && body.isConnected;
+  body.onclick = body.onkeydown = body.oninput = body.onchange = null;
+  body.innerHTML = phead('Contracted suppliers', 'Suppliers that have a purchase contract in NetSuite, and which of them must not be contacted. Prices and contact details are not shown on this page.', '') + '<div id="vdBox">' + mrSpin('Loading…') + '</div>';
+  const box = $('#vdBox', body);
+  const call = async (name, ...args) => { try { return await api[name](S.token, ...args); } catch (e) { if (isSessionErr(e)) { sessionLost(); throw MR_STOP; } throw e; } };
+  const load = async () => { try { st.data = await call('api_adminContractedVendors'); } catch (e) { const m = mrMsg(e); if (m && alive()) box.innerHTML = mrErr(m); return false; } return alive(); };
+  if (!await load()) return;
+  let shown = [];
+  const keep = v => {
+    if (st.status === 'live' ? ['active', 'scheduled', 'pending'].indexOf(v.status) < 0 : st.status && v.status !== st.status) return false;
+    if (st.blocked === 'yes' ? !v.blocked : st.blocked === 'no' && v.blocked) return false;
+    return srtMatch(st.q, [v.name, v.contracts.map(c => c.no).join(' '), v.ports.join(' '), v.countries.join(' '), v.categories.join(' ')]);
+  };
+  const drawTable = () => {
+    const d = st.data, all = d.vendors; shown = all.filter(keep);
+    $('#vdN', box).textContent = shown.length === all.length ? all.length + ' suppliers' : shown.length + ' of ' + all.length;
+    $('#vdT', box).innerHTML = shown.length ? '<div class="tbl-wrap"><table class="list mr-ct"><thead><tr><th>Supplier</th><th>Contract</th><th>Contract numbers</th><th>Ports</th><th>Countries</th><th>Do not contact</th><th></th></tr></thead><tbody>' +
+      shown.map((v, i) => '<tr><td><b>' + esc(v.name) + '</b></td><td>' + mrCtChip(v.status) + '</td><td>' + v.contracts.slice(0, 3).map(c => esc(c.no) + ' <span class="hint">' + esc(mrCtPeriod(c)) + '</span>').join('<br>') + (v.contracts.length > 3 ? '<br><span class="hint">+' + (v.contracts.length - 3) + ' more</span>' : '') + '</td>' +
+        '<td>' + esc(v.ports.slice(0, 3).join(', ')) + (v.ports.length > 3 ? ' <span class="hint">+' + (v.ports.length - 3) + '</span>' : '') + '</td><td>' + esc(v.countries.slice(0, 3).join(', ')) + '</td>' +
+        '<td>' + (v.blocked ? '<span class="chip bad">Blocked</span>' : '<span class="muted">—</span>') + '</td>' +
+        '<td>' + (v.blocked ? (v.block_ids.length ? '<button type="button" class="btn sm" data-ub="' + i + '" aria-label="Unblock ' + esc(v.name) + '">Unblock</button>' : '<span class="hint" title="It is blocked by another entry (an email, a link or a similar name): remove it in Sourcing &gt; Do not contact">Blocked by another entry</span>') : (v.blockable === false ? '<span class="hint" title="Its name looks like an email address or a link: block it in Sourcing &gt; Do not contact">Cannot block here</span>' : '<button type="button" class="btn sm danger" data-bk="' + i + '" aria-label="Block ' + esc(v.name) + '">Block</button>')) + '</td></tr>').join('') + '</tbody></table></div>' :
+      '<div class="card empty">' + (all.length ? 'No supplier matches these filters.' : 'No contracts have been loaded yet. Ask an admin to import the NetSuite contracts.') + '</div>';
+  };
+  const draw = () => {
+    const d = st.data, n = k => d.vendors.filter(v => v.status === k).length, now = n('active') + n('scheduled') + n('pending');
+    box.innerHTML = '<div class="mr-strip" role="group" aria-label="Summary">' + [['Under contract now', mrThousands(now), n('pending') ? mrThousands(n('pending')) + ' pending approval' : ''], ['Contracted suppliers listed', mrThousands(d.total), ''], ['Blocked', mrThousands(d.blocked), 'do not contact'], ['NetSuite data', d.updated_ms ? esc(mrAgo(d.updated_ms).replace(/^Updated /, '')) : '—', '']].map(x => '<div><span>' + x[0] + '</span><b>' + x[1] + '</b>' + (x[2] ? '<small>' + esc(x[2]) + '</small>' : '') + '</div>').join('') + '</div>' +
+      '<div class="toolbar" style="margin-top:14px"><input type="search" id="vdQ" class="srt-q" placeholder="Search supplier, contract number, port, country…" aria-label="Search the contracted suppliers" value="' + esc(st.q) + '" autocomplete="off">' +
+      '<select id="vdS" aria-label="Contract status" style="width:auto">' + MR_CT_FILTERS.map(o => mrOpt(o[0], o[1] + ' (' + mrThousands(mrCtCount(d.vendors.reduce((c, v) => { c[v.status] = (c[v.status] || 0) + 1; return c; }, {}), o[0])) + ')', st.status === o[0])).join('') + '</select>' +
+      '<select id="vdB" aria-label="Blocked" style="width:auto">' + mrOpt('', 'Blocked or not', !st.blocked) + mrOpt('yes', 'Only blocked', st.blocked === 'yes') + mrOpt('no', 'Only not blocked', st.blocked === 'no') + '</select><span class="sp"></span><span class="hint" id="vdN"></span><button class="btn" id="vdX">⬇ Export CSV</button></div><div id="vdT"></div>';
+    drawTable();
+  };
+  const block = async v => {
+    const cur = ['active', 'scheduled', 'pending'].indexOf(v.status) >= 0;
+    const m = hiModal('<h3>Block ' + esc(v.name) + '?</h3><p class="hint" style="margin:6px 0 0">Its name goes on the do-not-contact list that Sourcing, Outreach and Recruiting share: nobody on the procurement team contacts it and its name is hidden in the prices, also under another legal form (Lda, S.L., LLC…).' + (cur ? ' <b>It has a contract in NetSuite (' + esc(MR_CT_STATUS[v.status][0].toLowerCase()) + ')</b>: blocking does not change that contract.' : '') + ' <b>A person or prospect with exactly this name</b> leaves the Sourcing pipeline, their active Outreach sequences end for good, and they are blocked in Recruiting. A different spelling, an email or a link of the company stays contactable: add those in Sourcing &gt; Do not contact.</p><label for="vbR">Reason (optional)</label><textarea id="vbR" maxlength="300" rows="3"></textarea>',
+      [{ label: 'Cancel', value: null }, { label: 'Block', value: 'ok', kind: 'danger' }], r => ({ reason: $('#vbR', r).value }));
+    if (await m.done !== 'ok') return; const x = m.get() || {};
+    try { await call('api_adminBlacklistAdd', [{ value: v.name, label: 'NetSuite vendor', reason: String(x.reason || '').trim().slice(0, 300) || 'Blocked from Contracted suppliers' }]); toast(v.name + ' is on the do-not-contact list now.', 5000); if (await load()) draw(); } catch (e) { mrFail(e); }
+  };
+  const unblock = async v => {
+    const bs = Array.isArray(v.blocks) ? v.blocks : [], other = bs.filter(b => !b.own).length;   // what Unblock deletes: every entry of the list that names this company
+    if (!await confirmBox('Unblock ' + v.name + '?', '<p style="margin:0">These entries leave the do-not-contact list, for Sourcing, Outreach and Recruiting too:</p><ul style="margin:8px 0 0;padding-left:18px">' + bs.map(b => '<li><b>' + esc(b.value) + '</b> <span class="hint">' + esc([b.label || 'no label', b.created ? fmtDate(b.created) : '', b.reason].filter(Boolean).join(' · ')) + '</span></li>').join('') + '</ul>' + (other ? '<p class="hint" style="margin:8px 0 0"><b>' + other + (other === 1 ? ' was' : ' were') + ' not created from this page</b> (another person or company with the same name, or added in Sourcing): check ' + (other === 1 ? 'it' : 'them') + ' before you go on.</p>' : '') + '<p class="hint" style="margin:8px 0 0">Outreach sequences that ended because of the block do not start again.</p>', 'Unblock', 'primary')) return;
+    try { await call('api_adminBlacklistRemove', v.block_ids); toast(v.name + ' was unblocked.', 5000); if (await load()) { draw(); const w = st.data.vendors.find(x => x.id === v.id && x.name === v.name); if (w && w.blocked) toast('It is still blocked by another entry (an email, a link or a similar name). Remove it in Sourcing > Do not contact.', 9000); } } catch (e) { mrFail(e); }
+  };
+  draw();
+  box.onclick = e => {
+    const bk = e.target.closest('[data-bk]'), ub = e.target.closest('[data-ub]');
+    if (bk) { const v = shown[+bk.dataset.bk]; if (v) block(v); } else if (ub) { const v = shown[+ub.dataset.ub]; if (v) unblock(v); }
+    else if (e.target.closest('#vdX')) mrDownload('contracted-suppliers-hr.csv', mrCtCsv(shown, {}));
+  };
+  box.oninput = e => { if (e.target.id === 'vdQ') { st.q = e.target.value; drawTable(); } };
+  box.onchange = e => { if (e.target.id === 'vdS') { st.status = e.target.value; drawTable(); } else if (e.target.id === 'vdB') { st.blocked = e.target.value; drawTable(); } };
+}
+
 /* ===================== Suppliers ===================== */
 async function mrTabSuppliers(ctx) {
   const { box, alive, st } = ctx, f = st.sup;
   box.innerHTML = mrSpin('Loading…'); await mrLoadPorts(st); if (!alive()) return;
   box.innerHTML = '<div class="toolbar mr-bar">' + mrComboHtml('mrSp', 'Any place (type a port, city or region)…', 'Filter by place', f.port ? mrPortLabel(f.port) : '') +
     '<input type="text" id="mrSc" list="mrScL" placeholder="Category" aria-label="Category" value="' + esc(f.category) + '" style="width:150px" autocomplete="off"><datalist id="mrScL">' + MR_CATEGORIES.map(c => '<option value="' + esc(c[0]) + '" label="' + esc(c[1]) + '">').join('') + '</datalist>' +
-    '<select id="mrSs" aria-label="Status" style="width:auto"></select><select id="mrSsrc" aria-label="How it was added" title="Imported = tour operators of the shore-excursion listings (OTAs); Found by AI and Added by hand = direct providers" style="width:auto">' + mrSrcOptions(f.source) + '</select><input type="search" id="mrSq" class="srt-q" placeholder="Search name, contact, notes…" aria-label="Search suppliers" value="' + esc(f.q) + '" autocomplete="off">' +
+    '<select id="mrSs" aria-label="Status" style="width:auto"></select><select id="mrSsrc" aria-label="How it was added" title="Imported = tour operators of the shore-excursion listings (OTAs); Found by AI and Added by hand = direct providers" style="width:auto">' + mrSrcOptions(f.source) + '</select><select id="mrSct" aria-label="NetSuite contract" title="A supplier whose name is the name of a vendor under a NetSuite contract" style="width:auto"><option value="">Contract: any</option><option value="yes">With a NetSuite contract</option><option value="no">Without a contract</option></select><input type="search" id="mrSq" class="srt-q" placeholder="Search name, contact, notes…" aria-label="Search suppliers" value="' + esc(f.q) + '" autocomplete="off">' +
     '<span class="sp"></span><span class="hint" id="mrSn"></span><button class="btn" id="mrSx" title="Excel file with every supplier of this filter">⬇ Export Excel</button><button class="btn" id="mrAi" aria-expanded="false">✨ Find with AI</button><button class="btn primary" id="mrNew">+ New supplier</button></div><div id="mrAiBox"></div><div id="mrSL"></div><div class="mr-pager hidden" id="mrPg"></div>';
   const list = $('#mrSL', box); let rows = [], total = 0, seq = 0, counts = {};
   const drawStatus = () => { $('#mrSs', box).innerHTML = mrOpt('', 'Any status', !f.status) + MR_STATUSES.map(s => mrOpt(s[0], s[1] + (counts[s[0]] != null ? ' (' + counts[s[0]] + ')' : ''), f.status === s[0])).join(''); };
   const load = async () => {
     const my = ++seq; list.innerHTML = mrSpin('Loading suppliers…');
-    let r; try { r = await mrApi('api_mrSuppliers', { port: f.port ? (f.port.port || f.port.city) : '', country: f.port ? (f.port.country || '') : '', category: mrCatFilter(f.category), status: f.status, source: f.source || '', q: f.q, limit: f.limit, offset: f.offset }); } catch (e) { const m = mrMsg(e); if (m && alive() && my === seq) list.innerHTML = mrErr(m); return; }
+    let r; try { r = await mrApi('api_mrSuppliers', { port: f.port ? (f.port.port || f.port.city) : '', country: f.port ? (f.port.country || '') : '', category: mrCatFilter(f.category), status: f.status, source: f.source || '', contract: f.contract || '', q: f.q, limit: f.limit, offset: f.offset }); } catch (e) { const m = mrMsg(e); if (m && alive() && my === seq) list.innerHTML = mrErr(m); return; }
     if (!alive() || my !== seq) return; rows = Array.isArray(r.rows) ? r.rows : []; total = Number(r.total) || 0; counts = r.statuses && typeof r.statuses === 'object' && !Array.isArray(r.statuses) ? r.statuses : {}; drawStatus(); draw();
   };
   const draw = () => {
     $('#mrSn', box).textContent = total ? mrThousands(total) + ' supplier' + (total === 1 ? '' : 's') : '';
     list.innerHTML = '<div class="tbl-wrap"><table class="list"><thead><tr><th>Supplier</th><th>Port</th><th>Country</th><th>Category</th><th>Status</th><th>Owner</th><th>Contact</th><th>Quotes</th><th>Updated</th></tr></thead><tbody>' +
-      (rows.length ? rows.map((r, i) => '<tr class="click" tabindex="0" data-k="' + i + '"><td data-sv="' + esc(r.name) + '"><b>' + esc(r.name) + '</b>' + (MR_AI_ENTITY[r.entity] && r.entity !== 'unknown' ? ' <span class="chip ' + MR_AI_ENTITY[r.entity][1] + '">' + MR_AI_ENTITY[r.entity][0] + '</span>' : '') + (r.blocked ? ' <span class="chip bad" title="On the do-not-contact list">Do not contact</span>' : '') + (r.ota ? '<div class="hint">' + esc(r.ota) + '</div>' : '') + '</td><td>' + esc(r.port || '—') + '</td><td>' + esc(r.country || '—') + '</td><td data-sv="' + esc(r.category || '') + '"' + (r.category ? ' title="' + esc(r.category) + '"' : '') + '>' + esc(r.category ? mrCatLabel(r.category) : '—') + '</td>' +
+      (rows.length ? rows.map((r, i) => '<tr class="click" tabindex="0" data-k="' + i + '"><td data-sv="' + esc(r.name) + '"><b>' + esc(r.name) + '</b>' + (MR_AI_ENTITY[r.entity] && r.entity !== 'unknown' ? ' <span class="chip ' + MR_AI_ENTITY[r.entity][1] + '">' + MR_AI_ENTITY[r.entity][0] + '</span>' : '') + (r.blocked ? ' <span class="chip bad" title="On the do-not-contact list">Do not contact</span>' : '') + mrCtTag(r.contract) + (r.ota ? '<div class="hint">' + esc(r.ota) + '</div>' : '') + '</td><td>' + esc(r.port || '—') + '</td><td>' + esc(r.country || '—') + '</td><td data-sv="' + esc(r.category || '') + '"' + (r.category ? ' title="' + esc(r.category) + '"' : '') + '>' + esc(r.category ? mrCatLabel(r.category) : '—') + '</td>' +
         '<td data-sv="' + esc(mrStat(r.status)[1]) + '">' + mrStatChip(r.status) + '</td><td>' + esc(r.owner || '—') + '</td><td>' + esc(r.person || '—') + '</td><td class="n" data-sv="' + esc(Number(r.quotes) || 0) + '">' + esc(Number(r.quotes) || 0) + '</td><td data-sv="' + esc(mrMs(r.updated_ms)) + '">' + esc(mrMs(r.updated_ms) ? fmtDate(mrMs(r.updated_ms)) : '—') + '</td></tr>').join('') :
-        '<tr><td colspan="9" class="empty">' + (total || f.q || f.port || f.category || f.status || f.source ? 'No supplier matches these filters.' : 'No suppliers yet. An admin can import the directory, or add one with “+ New supplier”.') + '</td></tr>') + '</tbody></table></div>';
+        '<tr><td colspan="9" class="empty">' + (total || f.q || f.port || f.category || f.status || f.source || f.contract ? 'No supplier matches these filters.' : 'No suppliers yet. An admin can import the directory, or add one with “+ New supplier”.') + '</td></tr>') + '</tbody></table></div>';
     srtTable(list, 'mr-sup', ['text', 'text', 'text', 'text', 'text', 'text', 'text', 'num', 'date']);
     const pg = $('#mrPg', box), from = f.offset + 1, to = f.offset + rows.length;
     pg.classList.toggle('hidden', total <= f.limit);
@@ -8950,6 +9182,7 @@ async function mrTabSuppliers(ctx) {
   $('#mrSc', box).onchange = e => { f.category = e.target.value.trim(); reload(); };
   $('#mrSs', box).onchange = e => { f.status = e.target.value; reload(); };
   $('#mrSsrc', box).onchange = e => { f.source = e.target.value; reload(); };
+  $('#mrSct', box).value = f.contract || ''; $('#mrSct', box).onchange = e => { f.contract = e.target.value; reload(); };
   $('#mrSq', box).oninput = e => { f.q = e.target.value.trim(); clearTimeout(st.timer); st.timer = setTimeout(() => { if (alive()) reload(); }, 300); };
   box.onclick = e => {
     if (e.target.closest('#mrSx')) return mrExportSuppliers(f);
@@ -8978,7 +9211,7 @@ async function mrExportSuppliers(f) {
   const bo = busyOverlay('Preparing the Excel file…'), notes = [], port = f.port ? { port: f.port.port || f.port.city, country: f.port.country || '' } : null;
   const opt = async (what, fn) => { try { return await fn(); } catch (e) { if (e === MR_STOP || (e && e.mrStop)) throw e; notes.push(what); return null; } };
   try {
-    const r = await mrSuppliersAll(mrApi, { port: port ? port.port : '', country: port ? port.country : '', category: mrCatFilter(f.category), status: f.status, source: f.source || '', q: f.q }, MR_XLSX_SUP_CAP);
+    const r = await mrSuppliersAll(mrApi, { port: port ? port.port : '', country: port ? port.country : '', category: mrCatFilter(f.category), status: f.status, source: f.source || '', contract: f.contract || '', q: f.q }, MR_XLSX_SUP_CAP);
     if (!r.rows.length) { bo.close(); return toast('No suppliers to export.'); }
     const keys = new Set(r.rows.map(x => x.key)), names = new Set(r.rows.map(x => mrNorm(x.name))), urls = new Set(r.rows.map(x => x.url).filter(Boolean));
     const quotes = await opt('quotes', async () => { const q = await mrApi('api_mrQuotes', port ? { port: port.port, country: port.country } : {}); return (Array.isArray(q && q.rows) ? q.rows : []).filter(x => keys.has(x.supplier_key)); });
@@ -9187,7 +9420,8 @@ async function mrTabData(ctx) {
   box.innerHTML = mrSpin('Loading…');
   let stats; try { stats = await mrApi('api_adminMrStats'); } catch (e) { const m = mrMsg(e); if (m && alive()) box.innerHTML = mrErr(m); return; } if (!alive()) return;
   const last = k => { const x = (stats.last_import || {})[k]; return x && x.ms ? 'Last import ' + fmtDate(mrMs(x.ms)) + ' (' + mrThousands(x.rows || 0) + ' rows' + (x.by ? ', ' + x.by : '') + ')' : 'Never imported'; };
-  const kpiList = () => [['Rates', stats.rates, 'rates'], ['Ports', stats.ports, 'ports'], ['Suppliers', stats.suppliers, 'suppliers']].concat(stats.samples == null ? [] : [['Individual rates', stats.samples, 'samples']], [['Quotes', stats.quotes, '']]);
+  const kpiRefresh = () => { const kp = $$('.mr-kpis .kpi', box); kpiList().forEach((k, i) => { const e = kp[i]; if (!e) return; const big = e.querySelector('.big'), hs = e.querySelectorAll('.hint'); if (big) big.textContent = mrThousands(Number(k[1]) || 0); if (hs.length) hs[hs.length - 1].textContent = k[2] ? last(k[2]) : 'Saved by the team'; }); };
+  const kpiList = () => [['Rates', stats.rates, 'rates'], ['Ports', stats.ports, 'ports'], ['Suppliers', stats.suppliers, 'suppliers']].concat(stats.samples == null ? [] : [['Individual rates', stats.samples, 'samples']], stats.contracts == null ? [] : [['Contract lines', stats.contracts, 'contracts']], [['Quotes', stats.quotes, '']]);
   box.innerHTML = '<div class="mr-kpis">' + kpiList().map(k => '<div class="kpi"><span class="hint">' + k[0] + '</span><div class="big" style="font-size:28px">' + mrThousands(Number(k[1]) || 0) + '</div><div class="hint">' + esc(k[2] ? last(k[2]) : 'Saved by the team') + '</div></div>').join('') + '</div>' +
     (stats.pending_finish ? '<div class="err" style="margin:0 0 12px" role="status">An import was started but not finished: the benchmark may show incomplete figures until it is. <button class="btn sm" id="mrFin" style="margin-left:8px">Finish it now</button></div>' : '') +
     '<div class="card" style="max-width:820px"><h3>Import from Excel</h3><p class="hint" style="margin:4px 0 0">Choose the workbook (.xlsx). It is read in your browser: only the three sheets below are opened. The big <b>Base_Tarifas</b> sheet is read only if you tick <b>Individual rates</b>. There is no live link to the database: re-import the new Excel when it changes.</p>' +
@@ -9196,7 +9430,41 @@ async function mrTabData(ctx) {
     '<label class="mr-chk"><input type="checkbox" id="mrI_samples"><span><b>Individual rates</b> (Base_Tarifas, 74k rows, takes a few minutes)<small>The observations behind the benchmark: who published each price, where, for how many people and when. They are read one piece at a time (the sheet is never opened whole), rows marked <b>_excluir_matriz</b> are left out, and the current individual rates are replaced. The supplier of each listing comes from the sheet Directorio_Proveedores. You can stop it with the Stop button.</small></span></label>' +
     '<label class="mr-chk"><input type="checkbox" id="mrRs"><span>Also clear the imported suppliers first<small>Removes suppliers that came from an Excel and have no work on them. Anything with a status, notes, a contact, or typed by hand stays.</small></span></label>' +
     '<div class="err hidden" id="mrXe" role="alert"></div><div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="mrXg">Start import</button><button class="btn hidden" id="mrXs">Stop</button></div>' +
-    '<div class="mr-prog hidden" id="mrXp" aria-live="polite"><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="mrXb"><div class="fill" id="mrXf2" style="width:0%"></div></div><div class="hint" id="mrXm" style="margin-top:6px"></div></div><div id="mrXr"></div></div>';
+    '<div class="mr-prog hidden" id="mrXp" aria-live="polite"><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="mrXb"><div class="fill" id="mrXf2" style="width:0%"></div></div><div class="hint" id="mrXm" style="margin-top:6px"></div></div><div id="mrXr"></div></div>' +
+    (stats.contracts == null ? '' : '<div class="card" style="max-width:820px;margin-top:14px"><h3>Import NetSuite contracts</h3><p class="hint" style="margin:4px 0 0">Choose <b>ERP_contratos.xlsx</b> (the file the daily NetSuite update leaves in the <b>Listas Netsuite</b> folder; its sheet is <b>Sheet1</b>). It is read in your browser. It replaces <b>every</b> contract line now in the app: a contract that is no longer in the file leaves the app. The benchmark is not touched.</p>' +
+      '<label for="mrCf">Contracts file</label><input type="file" id="mrCf" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="mr-file">' +
+      '<div class="err hidden" id="mrCe" role="alert"></div><div style="margin-top:14px"><button class="btn primary" id="mrCg">Import contracts</button></div>' +
+      '<div class="mr-prog hidden" id="mrCp" aria-live="polite"><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="mrCb"><div class="fill" id="mrCf2" style="width:0%"></div></div><div class="hint" id="mrCm" style="margin-top:6px"></div></div><div id="mrCr"></div></div>');
+  const cg = $('#mrCg', box);
+  if (cg) {   // the contracts card (only when the backend knows contracts): its own file, its own chunks, NO api_adminMrFinish (contracts feed no port range)
+    const cerr = m => { const e = $('#mrCe', box); e.textContent = m; e.classList.toggle('hidden', !m); };
+    const cprog = (pct, msg) => { const fl = $('#mrCf2', box), b = $('#mrCb', box), t = $('#mrCm', box); if (fl) fl.style.width = Math.max(0, Math.min(100, pct)) + '%'; if (b) b.setAttribute('aria-valuenow', String(Math.round(pct))); if (t) t.textContent = msg; };
+    cg.onclick = async ev => {
+      if (st.ctRun) return cerr('A contracts import is still running (it goes on even if you leave this page). Wait for it to finish.'); const btn = ev.currentTarget, file = $('#mrCf', box).files[0]; cerr('');
+      if (!file) return cerr('Choose ERP_contratos.xlsx first.');
+      if (!await confirmBox('Import the NetSuite contracts?', '<p style="margin:0">Every contract line now in the app is replaced by the content of <b>' + esc(file.name) + '</b>: a contract that is no longer in the file leaves the app. The benchmark is not touched.</p>', 'Start import', 'primary')) return;
+      st.ctRun = true; btn.disabled = true; $('#mrCp', box).classList.remove('hidden'); $('#mrCr', box).innerHTML = ''; cprog(2, 'Reading the Excel file…');
+      let sent = 0, added = 0, skipped = 0, blanked = 0, errors = [], failed = '', miss = [], total = 0;
+      try {
+        const sheets = await mrReadSheets(file, [MR_CONTRACTS_SHEET], m => { if (alive()) cprog(5, m); }, [MR_CONTRACTS_SHEET]);
+        const g = mrGridToRows(sheets[MR_CONTRACTS_SHEET], 'contracts'); miss = g.missing; total = g.rows.length;
+        if (!total) throw new Error('The sheet “' + MR_CONTRACTS_SHEET + '” has no data rows.');
+        const plan = mrContractsPlan(g.rows, MR_CHUNK);
+        for (let i = 0; i < plan.length; i++) {
+          const c = plan[i]; if (alive()) cprog(10 + sent / total * 85, 'Importing contract lines ' + mrThousands(c.from + 1) + '–' + mrThousands(c.from + c.rows.length) + ' of ' + mrThousands(total) + '…');
+          const r = await mrApi('api_adminMrImport', { kind: 'contracts', reset: c.reset, rows: c.rows });
+          sent += c.rows.length; added += Number(r.added) || 0; skipped += Number(r.skipped) || 0; blanked += Number(r.blanked) || 0; (r.errors || []).forEach(x => { if (errors.length < 10) errors.push({ row: c.from + (Number(x.row) || 0), reason: String(x.reason || '') }); });
+        }
+      } catch (e) { if (e === MR_STOP || (e && e.mrStop)) { st.ctRun = false; return; } failed = mrMsg(e) || 'The import stopped.'; }
+      st.ctRun = false; st.ct = null; if (!alive()) return; btn.disabled = false; cprog(100, failed ? 'Finished with a problem.' : 'Done.');
+      $('#mrCr', box).innerHTML = (failed ? '<div class="err" role="alert"><b>' + esc(failed) + '</b>' + (sent ? '<br>' + mrThousands(sent) + ' lines were sent before it stopped: the contracts in the app may be incomplete. Run the import again.' : '<br>Nothing was imported.') + '</div>' : '') +
+        (!failed ? '<div class="note" style="margin-top:12px">' + mrThousands(added) + ' contract lines imported' + (skipped ? ', ' + mrThousands(skipped) + ' skipped' : '') + (blanked ? ', ' + mrThousands(blanked) + ' values that were not numbers left blank' : '') + '.</div>' : '') +
+        (errors.length ? '<div class="note" style="margin-top:8px"><b>Skipped lines</b> (first ' + errors.length + '):<br>' + errors.map(x => 'row ' + x.row + ': ' + esc(x.reason)).join('<br>') + '</div>' : '') +
+        (miss.length ? '<div class="note" style="margin-top:8px" role="status">The file has no column ' + esc(miss.slice(0, 8).join(', ')) + (miss.length > 8 ? ' and ' + (miss.length - 8) + ' more' : '') + ': those values stay blank.</div>' : '');
+      if (!failed) toast('Contracts imported', 5000);
+      try { stats = await mrApi('api_adminMrStats'); if (alive()) kpiRefresh(); } catch (e) { /* the numbers refresh next time */ }
+    };
+  }
   const fin0 = $('#mrFin', box);
   if (fin0) fin0.onclick = async () => { fin0.disabled = true; try { await mrApi('api_adminMrFinish'); st.ports = null; st.services = null; st.cmpCache = {}; st.bench = null; toast('Import finished'); if (alive()) renderMarket(ctx.body, ctx.live); } catch (e) { mrFail(e); if (fin0.isConnected) fin0.disabled = false; } };
   let running = false, stop = false; const err = m => { const e = $('#mrXe', box); e.textContent = m; e.classList.toggle('hidden', !m); };
@@ -9250,7 +9518,7 @@ async function mrTabData(ctx) {
       (smp ? '<div class="note" style="margin-top:12px">Individual rates: <b>' + mrThousands(smp.sent) + '</b> sent' + (smp.excluded ? ', ' + mrThousands(smp.excluded) + ' left out (marked _excluir_matriz)' : '') + (smp.skipped ? ', ' + mrThousands(smp.skipped) + ' without a USD price' : '') + ' of ' + mrThousands(smp.total) + ' rows.</div>' : '') +
       (fin ? '<div class="note" style="margin-top:12px">Import finished: <b>' + mrThousands(fin.rates || 0) + '</b> rates, <b>' + mrThousands(fin.ports || 0) + '</b> ports, <b>' + mrThousands(fin.suppliers || 0) + '</b> suppliers' + (fin.duplicates_removed ? ' (' + mrThousands(fin.duplicates_removed) + ' duplicate rate rows removed)' : '') + '.</div>' : '');
     if (fin && !failed) toast('Import finished', 5000);
-    try { stats = await mrApi('api_adminMrStats'); if (alive()) { const ks = $$('.mr-kpis .big', box); kpiList().forEach((k, i) => { if (ks[i]) ks[i].textContent = mrThousands(Number(k[1]) || 0); }); } } catch (e) { /* the numbers refresh next time */ }
+    try { stats = await mrApi('api_adminMrStats'); if (alive()) kpiRefresh(); } catch (e) { /* the numbers refresh next time */ }
   };
 }
 /*SOURCING-END*/
