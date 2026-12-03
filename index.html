@@ -7546,6 +7546,15 @@ window.addEventListener('hashchange', () => {
     '.mr-st th.n,.mr-st td.n{text-align:right}.mr-st td{white-space:nowrap}.mr-st td.wr{white-space:normal;min-width:84px;overflow-wrap:anywhere}.mr-st-o td:nth-child(2){white-space:normal;min-width:60px}.mr-st-o td:nth-child(5){min-width:140px}.mr-s-empty{text-align:left}.mr-foot{margin-top:18px;font-size:13px}.mr-foot summary{cursor:pointer;color:var(--muted);font-weight:600}.mr-foot p{margin:6px 0 0}';
   document.head.appendChild(s);
 })();
+(function marketSegStyle() {   // the Segment column, the segment filter and the coverage strip of the transport prices (read from the title of each price)
+  const s = document.createElement('style');
+  s.textContent = '.chip.mr-seg{white-space:nowrap;margin:0 3px 3px 0}.mr-smp td.seg,.mr-st td.seg{white-space:normal;min-width:96px}' +
+    '.mr-segf{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0 4px}.mr-segf[aria-busy="true"]{opacity:.7}.mr-segf-l{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-right:2px}' +
+    '.mr-segchip:focus-visible,.mr-segf .btn:focus-visible{outline:2px solid var(--brand-2);outline-offset:2px}.mr-segchip.zero b{font-weight:700}.mr-segnote{margin:2px 0 8px}' +
+    '.mr-segcov{display:block;margin:0 0 10px;line-height:1.8}.mr-segc{display:inline-block;padding:0 8px;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:var(--ink);font-variant-numeric:tabular-nums}.mr-segc b{color:var(--ink)}' +
+    '.mr-segc.z{border-style:dashed;border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}.mr-segc.z b{color:var(--warn)}.mr-segc.z::before{content:"\\26A0\\00a0";font-size:11px}.mr-dim{opacity:.55}';
+  document.head.appendChild(s);
+})();
 
 /*MR-PURE-START*/
 /* ---------- constants ---------- */
@@ -8310,13 +8319,67 @@ function mrAiRatesHtml(a) {
         '<div class="mr-mact">' + (x.consumer_price ? MR_CONSUMER_CHIP : done ? '<span class="chip ok">Saved as AI quote</span>' : '<button class="btn sm primary" data-ai-acc="' + i + '">Accept as AI quote</button>') + '</div></div>';
     }).join('') + '</div>' : '<p class="muted" style="margin:8px 0 0">No published rates found for this supplier.</p>') + (srcs.length ? '<div class="hint" style="margin-top:6px">Sources: ' + srcs.join(' · ') + '</div>' : '');
 }
+/* ---------- segments of a transport price (api_mrSamples: row.segment and segment_counts; api_mrSearch: coverage.segments) ----------
+   The server reads them from the title of each price (gas/MarketResearch.js mrSegKeys_ lists every rule): From port, To downtown, Round trip, Large bus, Shared, Private. A price whose title says nothing has none:
+   blank means "the title does not say", never "no". The six words are fixed here; anything else a server sends is ignored. Nothing in this page reads a title: it only draws what the server said.
+   Not in the Benchmark matrix (api_mrBenchmark has no segment): only in the individual rates, the Search offers and the Rates detail sheet of the Excel. */
+const MR_SEG_LABELS = ['From port', 'To downtown', 'Round trip', 'Large bus', 'Shared', 'Private'];
+const MR_SEG_HELP = { 'From port': 'The title says the trip starts at a cruise port or ship terminal', 'To downtown': 'The title says the trip goes to the city centre (downtown)', 'Round trip': 'The title says the price covers the way back too', 'Large bus': 'A bus, coach or minibus for 17 people or more', 'Shared': 'The title says the vehicle is shared with other travellers', 'Private': 'The title says the vehicle is private' };
+const MR_SEG_NOTE = 'Segments are read from the title of each price (for example \'round trip\' in the title). Blank means the title does not say. \'From port\' means the title names a port as the starting point; a few can be ferry ports.';
+const MR_SEG_CARD_NOTE = 'The price on the card still covers every offer of its services.';
+function mrSegSplit(v) {   // 'A | B', ['A', 'B'] or one label -> the labels this page knows, once each, in the fixed order (case and spaces ignored); anything else is dropped, never thrown on
+  const raw = typeof v === 'string' ? v.split('|') : Array.isArray(v) ? v : [], have = new Set();
+  raw.forEach(x => { if (typeof x === 'string') have.add(x.trim().toLowerCase()); });
+  return MR_SEG_LABELS.filter(l => have.has(l.toLowerCase()));
+}
+function mrSegJoin(v) { return mrSegSplit(v).join(' | '); }
+function mrSegZeros() { const o = {}; MR_SEG_LABELS.forEach(l => { o[l] = 0; }); return o; }
+function mrSegCountsClean(c) {   // {label: n} -> the six counts (whole numbers, 0 when missing); null when the server sent none of them (an older server)
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null; const out = {}; let any = false;
+  MR_SEG_LABELS.forEach(l => { const n = Object.prototype.hasOwnProperty.call(c, l) ? mrNum(c[l]) : null; if (n !== null) any = true; out[l] = n === null ? 0 : Math.max(0, Math.floor(n)); });
+  return any ? out : null;
+}
+function mrSegCoverageClean(c) { c = c && typeof c === 'object' ? c : {}; const n = mrNum(c.n); return { n: n === null ? 0 : Math.max(0, Math.floor(n)), counts: mrSegCountsClean(c.counts) || mrSegZeros() }; }   // coverage.segments of api_mrSearch: n = the transport prices of the place
+function mrSegSum(list) { let out = null; (Array.isArray(list) ? list : []).forEach(c => { const k = mrSegCountsClean(c); if (!k) return; out = out || mrSegZeros(); MR_SEG_LABELS.forEach(l => { out[l] += k[l]; }); }); return out; }   // the counts of several services: their prices are different rows, so they add up
+function mrSegToggle(cur, label) {   // the labels picked after pressing one chip; '' (the Clear button) picks none; a word that is not a label changes nothing
+  const c = mrSegSplit(cur), l = mrSegSplit([label])[0]; if (!l) return label === '' ? [] : c;
+  return c.indexOf(l) >= 0 ? c.filter(x => x !== l) : mrSegSplit(c.concat(l));
+}
+function mrSegReq(o) { const a = mrSegSplit(o && o.segment); return a.length ? { segment: a } : {}; }   // the labels asked: the server keeps the prices that have ALL of them
+function mrSegChipsHtml(v) {   // the cell of a price: its labels as chips, a dash when the title says nothing
+  const a = mrSegSplit(v);
+  return a.length ? a.map(l => '<span class="chip mr-seg" title="' + esc(MR_SEG_HELP[l]) + '">' + esc(l) + '</span>').join(' ') : '<span class="muted" title="The title of this price does not say">—</span>';
+}
+/* the filter: one button per label with the number of prices that carry it (the server counts every filter but this one, so a chip shows what it alone would give). A label nothing carries stays, muted and flagged (aria-disabled, zero class), unless it is picked (to be unpicked).
+   o = {scope: the card id on the Search page ('' in the window of one service), busy: the answer is on its way (the group is aria-busy and every button is aria-disabled, Clear too, because a press is ignored then; never the disabled attribute: the keyboard focus must stay), pending: the rows on screen are still the answer of the OLD pick, so the "Showing only..." note is not printed (it would claim a filter that is not applied), cardNote: say that the card's own price is not filtered}. counts = null (an older server): the buttons carry no number. */
+function mrSegFilterHtml(counts, sel, o) {
+  o = o || {}; sel = mrSegSplit(sel); const c = counts || null, scope = o.scope == null ? '' : String(o.scope);
+  const chip = l => {
+    const n = c ? c[l] : null, on = sel.indexOf(l) >= 0, zero = n === 0 && !on;
+    return '<button type="button" class="mr-capchip mr-segchip' + (on ? ' on' : '') + (zero ? ' zero' : '') + '" data-seg="' + esc(scope) + '" data-fv="' + esc(l) + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (zero || o.busy ? ' aria-disabled="true"' : '') + ' title="' + esc((zero ? 'No price here says this in its title. ' : '') + MR_SEG_HELP[l]) + '">' + esc(l) + (n === null || n === undefined ? '' : ' <b>' + esc(mrThousands(n)) + '</b>') + '</button>';
+  };
+  return '<div class="mr-segf" role="group" aria-label="Filter by segment"' + (o.busy ? ' aria-busy="true"' : '') + '><span class="mr-segf-l" aria-hidden="true">Segment</span>' + MR_SEG_LABELS.map(chip).join('') +
+    (sel.length ? '<button type="button" class="btn sm ghost" data-seg="' + esc(scope) + '" data-fv=""' + (o.busy ? ' aria-disabled="true"' : '') + '>Clear</button>' : '') + (o.busy ? '<span class="hint" role="status">Updating…</span>' : '') + '</div>' +
+    (sel.length && !o.pending ? '<p class="mr-note mr-segnote" role="status">' + esc('Showing only the prices that have ' + (sel.length > 1 ? 'all of: ' : 'the segment: ') + sel.join(', ') + '.' + (o.cardNote ? ' ' + MR_SEG_CARD_NOTE : '')) + '</p>' : '') +
+    '<p class="mr-note mr-segnote">' + esc(MR_SEG_NOTE) + '</p>';
+}
+/* the strip of a place on the Search page: how many of its transport prices carry each label. A label with 0 is flagged (dashed warning pill, its own title) and named in a sentence, so the gap ("we have no transfer from the port here") is seen, not guessed */
+function mrSegCoverageHtml(sg) {
+  if (!sg || !(sg.n > 0) || !sg.counts) return '';
+  const none = [], items = MR_SEG_LABELS.map(l => {
+    const n = sg.counts[l] || 0;
+    if (n > 0) return '<span class="mr-segc" title="' + esc(MR_SEG_HELP[l]) + '">' + esc(l) + ' <b>' + esc(mrThousands(n)) + '</b></span>';
+    none.push(l); return '<span class="mr-segc z" title="' + esc('None of the ' + mrThousands(sg.n) + ' transport price' + (sg.n === 1 ? '' : 's') + ' of this place says this in its title: ' + MR_SEG_HELP[l]) + '">' + esc(l) + ' <b>0</b></span>';
+  });
+  return '<p class="mr-note mr-segcov" data-segcov><b>Segments in this place:</b> ' + items.join(' · ') + '<br>' + esc('Of ' + mrThousands(sg.n) + ' transport price' + (sg.n === 1 ? '' : 's') + (none.length ? ', none says: ' + none.join(', ') + '. ' : '. ') + MR_SEG_NOTE) + '</p>';
+}
 /* ---------- individual rates behind a service (api_mrSamples): who published each price, where, for how many people, when ---------- */
-const MR_SMP_COLS = [['usd', 'Price (USD)', true], ['source', 'Source', false], ['supplier', 'Supplier', false], ['tour', 'Tour / listing', false], ['pax', 'Pax', true], ['hours', 'Hours', true], ['seen', 'Seen', false]];
+const MR_SMP_COLS = [['usd', 'Price (USD)', true], ['source', 'Source', false], ['supplier', 'Supplier', false], ['tour', 'Tour / listing', false], ['segment', 'Segment', false], ['pax', 'Pax', true], ['hours', 'Hours', true], ['seen', 'Seen', false]];   // Segment only when the server says it (transport prices)
 const MR_SMP_LIMIT = 100;
 /* the request of one service at one port: the values exactly as the benchmark has them (exact: a blank filter only matches blanks) */
 function mrSamplesReq(port, s, o) {
   port = port || {}; s = s || {}; o = o || {};
-  return Object.assign({ port: port.port || port.city || '', country: port.country || '', category: s.category || '', subcat: s.subcat || '', unit: s.unit || '', lang: s.lang || '', leg: s.leg || '', exact: true, limit: o.limit || MR_SMP_LIMIT, offset: o.offset || 0 }, mrCapOk(o.cap) ? { cap: o.cap } : {}, o.group_sources === true ? { group_sources: true } : {}, mrVariantReq(o));   // cap: the rows of one capacity band only; group_sources: the sources of the answer are grouped by publisher (the Search page), so a service with thousands of one-row sources lists a few
+  return Object.assign({ port: port.port || port.city || '', country: port.country || '', category: s.category || '', subcat: s.subcat || '', unit: s.unit || '', lang: s.lang || '', leg: s.leg || '', exact: true, limit: o.limit || MR_SMP_LIMIT, offset: o.offset || 0 }, mrCapOk(o.cap) ? { cap: o.cap } : {}, o.group_sources === true ? { group_sources: true } : {}, mrVariantReq(o), mrSegReq(o));   // cap: the rows of one capacity band only; group_sources: the sources of the answer are grouped by publisher (the Search page), so a service with thousands of one-row sources lists a few
 }
 /* the card a service is asked for (Search page only): one service can hold the rates of several cards (a hire is split by its hours), so the server keeps only the rows of the card's own variant and unit kind, and View offers agrees with the card (n, From, typical).
    Sent only when the card has them (a guide or a per-person card has no variant); a server that does not know the fields ignores them. The Benchmark drill-down never sends them. */
@@ -8328,14 +8391,15 @@ function mrSamplesClean(r) {
   r = r || {}; const str = (v, n) => mrAiStr(v, n);
   const rows = (Array.isArray(r.rows) ? r.rows : []).slice(0, 500).map(x => { x = x || {}; return { category: str(x.category, 80), subcat: str(x.subcat, 120), lang: str(x.lang, 40), unit: str(x.unit, 80), leg: str(x.leg, 80), capacity_min: mrNum(x.capacity_min), capacity_max: mrNum(x.capacity_max), hours: mrNum(x.hours),
     amount_usd: mrNum(x.amount_usd), amount_local: mrNum(x.amount_local), currency: str(x.currency, 3).toUpperCase(), source_type: str(x.source_type, 60), source_name: str(x.source_name, 120), supplier_name: str(x.supplier_name, 200), shore_name: str(x.shore_name, 200),
-    url: mrSafeUrl(x.url), note: str(x.note, 300), seen_on: str(x.seen_on, 30) }; });
+    url: mrSafeUrl(x.url), note: str(x.note, 300), seen_on: str(x.seen_on, 30), segment: mrSegJoin(x.segment) }; });
   const by = (Array.isArray(r.by_source) ? r.by_source : []).slice(0, 50).map(x => { x = x || {}; const names = Array.isArray(x.suppliers) ? x.suppliers.map(y => str(y && typeof y === 'object' ? y.name : y, 120)).filter(Boolean).slice(0, 30) : [], sn = mrNum(x.suppliers_n); return { source_name: str(x.source_name, 120), source_type: str(x.source_type, 60), n: mrNum(x.n), min: mrNum(x.min), p50: mrNum(x.p50), max: mrNum(x.max), sup_names: names, sup_n: sn !== null && sn >= names.length ? sn : Array.isArray(x.suppliers) ? names.length : mrNum(x.suppliers) }; });
   const sup = (Array.isArray(r.suppliers) ? r.suppliers : []).slice(0, 100).map(x => ({ name: str(x && x.name, 200), n: mrNum(x && x.n) })).filter(x => x.name);
   const total = mrNum(r.total), st = mrNum(r.supplier_total), so = mrNum(r.source_total);   // the server caps both lists at 50: supplier_total / source_total are the real counts (null from an older server)
-  return { rows: rows, total: total === null ? rows.length : total, by_source: by, suppliers: sup, supplier_total: st === null ? null : Math.max(st, sup.length), source_total: so === null ? null : Math.max(so, by.length) };
+  const sc = mrSegCountsClean(r.segment_counts);   // what each segment chip would give (the server counts every filter but the segment one); no key from an older server
+  return Object.assign({ rows: rows, total: total === null ? rows.length : total, by_source: by, suppliers: sup, supplier_total: st === null ? null : Math.max(st, sup.length), source_total: so === null ? null : Math.max(so, by.length) }, sc ? { segment_counts: sc } : {});
 }
 function mrSampleVal(r, k) {
-  return k === 'usd' ? r.amount_usd : k === 'source' ? r.source_name : k === 'supplier' ? r.supplier_name : k === 'tour' ? (r.shore_name || r.note) : k === 'pax' ? (r.capacity_max > 0 ? r.capacity_max : r.capacity_min > 0 ? r.capacity_min : null) : k === 'hours' ? r.hours : k === 'seen' ? (mrMs(r.seen_on) || r.seen_on) : null;
+  return k === 'usd' ? r.amount_usd : k === 'source' ? r.source_name : k === 'supplier' ? r.supplier_name : k === 'tour' ? (r.shore_name || r.note) : k === 'pax' ? (r.capacity_max > 0 ? r.capacity_max : r.capacity_min > 0 ? r.capacity_min : null) : k === 'hours' ? r.hours : k === 'segment' ? r.segment : k === 'seen' ? (mrMs(r.seen_on) || r.seen_on) : null;
 }
 /* stable sort of the rows already loaded; empty values always last. sort = {k, d: 'asc' | 'desc'} */
 function mrSampleSort(rows, sort) {
@@ -8347,11 +8411,11 @@ function mrSampleSort(rows, sort) {
 }
 function mrSampleDate(v) { const ms = mrMs(v); return ms ? new Date(ms).toISOString().slice(0, 10) : String(v || ''); }
 function mrSamplePax(r) { const pos = v => (v != null && v > 0 ? v : null), a = pos(r.capacity_min), b = pos(r.capacity_max); return a !== null && b !== null && a !== b ? a + '–' + b : b !== null ? String(b) : a !== null ? String(a) : ''; }   // 0 in the file means "not published": nothing is shown (the cell prints a dash), never "0 people"
-function mrSampleRowHtml(r) {
+function mrSampleRowHtml(r, showSeg) {
   const orig = r.currency && r.currency !== 'USD' && r.amount_local != null ? '<small class="hint" style="display:block">' + esc(r.currency + ' ' + mrMoney(r.amount_local)) + '</small>' : '', link = mrAiLink(r.url, 'Listing');
   return '<tr><td class="n" data-sv="' + esc(r.amount_usd == null ? '' : r.amount_usd) + '"><b>' + esc(mrUsd(r.amount_usd)) + '</b>' + orig + '</td>' +
     '<td class="wr">' + esc(r.source_name || '—') + (r.source_type ? ' <span class="chip">' + esc(r.source_type) + '</span>' : '') + '</td><td class="wr">' + esc(r.supplier_name || '—') + '</td>' +
-    '<td class="wr">' + (r.shore_name ? esc(r.shore_name) : '<span class="muted">—</span>') + (r.note ? '<small class="hint" style="display:block">' + esc(r.note) + '</small>' : '') + (link ? '<div>' + link + '</div>' : '') + '</td>' +
+    '<td class="wr">' + (r.shore_name ? esc(r.shore_name) : '<span class="muted">—</span>') + (r.note ? '<small class="hint" style="display:block">' + esc(r.note) + '</small>' : '') + (link ? '<div>' + link + '</div>' : '') + '</td>' + (showSeg ? '<td class="seg">' + mrSegChipsHtml(r.segment) + '</td>' : '') +
     '<td class="n">' + esc(mrSamplePax(r) || '—') + '</td><td class="n">' + esc(r.hours == null ? '—' : r.hours) + '</td><td>' + esc(mrSampleDate(r.seen_on) || '—') + '</td></tr>';
 }
 /* a = {busy, err, res (cleaned, rows of every page loaded so far), sort: {k, d}, admin, more: loading another page} */
@@ -8359,17 +8423,20 @@ function mrSamplesHtml(a) {
   a = a || {}; if (a.err) return '<div class="err" role="alert">' + esc(a.err) + '</div>';
   if (a.busy) return '<p class="muted" role="status"><span class="spin"></span> Loading the individual rates…</p>';
   const r = a.res; if (!r) return '';
+  const segCounts = r.segment_counts || null, selSeg = mrSegSplit(a.seg), showSeg = !!segCounts && (selSeg.length > 0 || MR_SEG_LABELS.some(l => segCounts[l] > 0) || r.rows.some(x => mrNorm(x.category) === 'transporte'));   // only a transport service has segments: a guide's window has no such column
+  const pend = !!a.segBusy, segBar = showSeg ? mrSegFilterHtml(segCounts, selSeg, { busy: pend || !!a.more, pending: pend }) : '';   // pend: a pick is on its way and r is still the answer of the old one: the page does not claim the new filter over those rows (no note, rows and sources marked busy). a.more: the next page is on its way: the buttons look busy too (the handler ignores them then), but the rows are the answer of the pick: not dimmed, the note stays
+  if (!r.rows.length && !r.total && (selSeg.length || pend)) return '<div class="mr-sec"><h4>Individual rates (0)</h4>' + segBar + (pend ? '<div class="empty mr-dim" aria-busy="true">Filtering the individual rates…</div>' : '<div class="empty" role="status">No individual rate of this service has all the selected segments.</div>') + '</div>';   // the filter hides everything: the buttons stay, to change it (while a pick is on its way the old empty answer says nothing: neither "not imported yet" after Clear nor "no rate has all" for the new pick)
   if (!r.rows.length && !r.total) return '<div class="empty" role="status"><b>Individual rates are not imported yet.</b> Admin: Data &gt; Import individual rates' + (a.admin ? ' <button class="btn sm" data-go-data style="margin-left:6px">Open the Data tab</button>' : '') + '<div class="hint" style="margin-top:6px">If they were imported, no individual rate matches this service at this port.</div></div>';
   const money = v => (v == null ? '—' : mrUsd(v)), sort = a.sort || {};
-  const src = r.by_source.length ? '<div class="mr-sec" style="margin-top:12px"><h4>By source</h4><div class="mr-list">' + r.by_source.map(x => {
+  const src = r.by_source.length ? '<div class="mr-sec' + (pend ? ' mr-dim' : '') + '"' + (pend ? ' aria-busy="true"' : '') + ' style="margin-top:12px"><h4>By source</h4><div class="mr-list">' + r.by_source.map(x => {
     const shown = x.sup_names.slice(0, 6), more = Math.max(0, (x.sup_n == null ? shown.length : x.sup_n) - shown.length);   // the server names at most 5 suppliers a source: the count says how many more there are
     const names = shown.length ? 'Suppliers: ' + shown.join(', ') + (more ? ' +' + mrThousands(more) + ' more' : '') : x.sup_n ? x.sup_n + ' supplier' + (x.sup_n === 1 ? '' : 's') : '';
     return '<div class="mr-item"><div><b>' + esc(x.source_name || 'Unknown source') + '</b>' + (x.source_type ? ' <span class="chip">' + esc(x.source_type) + '</span>' : '') + '<div class="hint">' + esc((x.n == null ? '?' : x.n) + ' rate' + (x.n === 1 ? '' : 's') + ' · min ' + money(x.min) + ' · median ' + money(x.p50) + ' · max ' + money(x.max)) + '</div>' + (names ? '<div class="hint">' + esc(names) + '</div>' : '') + '</div></div>';
   }).join('') + '</div></div>' : '';
-  const rows = mrSampleSort(r.rows, sort);
-  const th = MR_SMP_COLS.map(c => '<th' + (c[2] ? ' class="n"' : '') + ' aria-sort="' + (sort.k === c[0] ? (sort.d === 'desc' ? 'descending' : 'ascending') : 'none') + '"><button type="button" class="srt-h" data-sk="' + c[0] + '" title="Sort by ' + esc(c[1]) + '">' + esc(c[1]) + '<span class="srt-i" aria-hidden="true">' + (sort.k === c[0] ? (sort.d === 'desc' ? '▼' : '▲') : '↕') + '</span></button></th>').join('');
-  return src + '<div class="mr-sec"><h4>Individual rates (' + mrThousands(rows.length) + (r.total > rows.length ? ' of ' + mrThousands(r.total) : '') + ')</h4><div class="tbl-wrap"><table class="list mr-tbl mr-smp"><thead><tr>' + th + '</tr></thead><tbody>' + rows.map(mrSampleRowHtml).join('') + '</tbody></table></div>' +
-    (r.total > rows.length ? '<div class="mr-pager"><span class="hint">Sorting applies to the ' + mrThousands(rows.length) + ' loaded rates.</span><button class="btn sm" data-more' + (a.more ? ' disabled' : '') + '>' + (a.more ? '<span class="spin"></span> ' : '') + 'Load more</button></div>' : '') + '</div>';
+  const rows = mrSampleSort(r.rows, sort), cols = MR_SMP_COLS.filter(c => c[0] !== 'segment' || showSeg);
+  const th = cols.map(c => '<th' + (c[2] ? ' class="n"' : '') + ' aria-sort="' + (sort.k === c[0] ? (sort.d === 'desc' ? 'descending' : 'ascending') : 'none') + '"><button type="button" class="srt-h" data-sk="' + c[0] + '" title="Sort by ' + esc(c[1]) + '">' + esc(c[1]) + '<span class="srt-i" aria-hidden="true">' + (sort.k === c[0] ? (sort.d === 'desc' ? '▼' : '▲') : '↕') + '</span></button></th>').join('');
+  return src + '<div class="mr-sec"><h4>Individual rates (' + mrThousands(rows.length) + (r.total > rows.length ? ' of ' + mrThousands(r.total) : '') + ')</h4>' + segBar + '<div class="tbl-wrap' + (pend ? ' mr-dim' : '') + '"' + (pend ? ' aria-busy="true"' : '') + '><table class="list mr-tbl mr-smp"><thead><tr>' + th + '</tr></thead><tbody>' + rows.map(x => mrSampleRowHtml(x, showSeg)).join('') + '</tbody></table></div>' +
+    (r.total > rows.length ? '<div class="mr-pager"><span class="hint">Sorting applies to the ' + mrThousands(rows.length) + ' loaded rates.</span><button class="btn sm" data-more' + (a.more || pend ? ' disabled' : '') + '>' + (a.more ? '<span class="spin"></span> ' : '') + 'Load more</button></div>' : '') + '</div>';
 }
 /* the one-line summary under the port strip: how many individual rates there are, from which sources and suppliers */
 function mrWhereHtml(r) {
@@ -8731,9 +8798,9 @@ function mrSampleSheet(rows, o) {
   return { name: 'Rates detail', columns: [{ key: 'port', header: 'Port' }, { key: 'country', header: 'Country' }, { key: 'resource', header: 'Resource', width: 20 }, { key: 'vehicle', header: 'Vehicle', width: 18 }, { key: 'unit', header: 'Rate unit', width: 20 }, { key: 'leg', header: 'Transfer distance', width: 22 }, { key: 'lang', header: 'Language', width: 16 },
     { key: 'usd', header: 'Price (USD)', type: 'number', fmt: 'dec2' }, { key: 'local', header: 'Price (local currency)', type: 'number', fmt: 'dec2' }, { key: 'currency', header: 'Currency' }, { key: 'sourceType', header: 'Source type' }, { key: 'source', header: 'Source', width: 24 }, { key: 'supplier', header: 'Supplier', width: 28 }, { key: 'tour', header: 'Tour / listing', width: 32 },
     { key: 'paxMin', header: 'People (min)', type: 'number', fmt: 'int' }, { key: 'paxMax', header: 'People (max)', type: 'number', fmt: 'int' }, { key: 'hours', header: 'Hours', type: 'number' }, { key: 'seen', header: 'Seen on', type: 'date' }, { key: 'url', header: 'Listing link', type: 'url', width: 36 }, { key: 'note', header: 'Note', width: 40, wrap: true },
-    { key: 'category', header: 'Resource (in the file)', width: 20 }, { key: 'subcat', header: 'Vehicle (in the file)', width: 18 }, { key: 'unitRaw', header: 'Rate unit (in the file)', width: 22 }, { key: 'legRaw', header: 'Transfer leg (in the file)', width: 22 }, { key: 'langRaw', header: 'Language (in the file)', width: 16 }],
+    { key: 'category', header: 'Resource (in the file)', width: 20 }, { key: 'subcat', header: 'Vehicle (in the file)', width: 18 }, { key: 'unitRaw', header: 'Rate unit (in the file)', width: 22 }, { key: 'legRaw', header: 'Transfer leg (in the file)', width: 22 }, { key: 'langRaw', header: 'Language (in the file)', width: 16 }, { key: 'segment', header: 'Segment', width: 28 }],
   rows: (rows || []).map(r => ({ port: r._port || o.port, country: r._country || o.country, resource: mrCatLabel(r.category), vehicle: mrSubLabel(r.subcat), unit: mrUnitLabel(r.unit), leg: mrLegLabel(r.leg), lang: mrLangLabel(r.lang), usd: r.amount_usd, local: r.amount_local, currency: r.currency, sourceType: r.source_type, source: r.source_name, supplier: r.supplier_name, tour: r.shore_name,
-    paxMin: r.capacity_min, paxMax: r.capacity_max, hours: r.hours, seen: mrMs(r.seen_on) || (mrYmdOk(r.seen_on) ? r.seen_on : ''), url: r.url, note: r.note, category: mrNa(r.category) ? '' : r.category, subcat: mrNa(r.subcat) ? '' : r.subcat, unitRaw: mrNa(r.unit) ? '' : r.unit, legRaw: mrNa(r.leg) ? '' : r.leg, langRaw: mrNa(r.lang) ? '' : r.lang })) };
+    paxMin: r.capacity_min, paxMax: r.capacity_max, hours: r.hours, seen: mrMs(r.seen_on) || (mrYmdOk(r.seen_on) ? r.seen_on : ''), url: r.url, note: r.note, category: mrNa(r.category) ? '' : r.category, subcat: mrNa(r.subcat) ? '' : r.subcat, unitRaw: mrNa(r.unit) ? '' : r.unit, legRaw: mrNa(r.leg) ? '' : r.leg, langRaw: mrNa(r.lang) ? '' : r.lang, segment: mrSegJoin(r.segment) })) };
 }
 const MR_SRC_TEXT = { manual: 'Added by hand', ai: 'Found by AI', import: 'Imported' };
 /* the "How it was added" filter: Imported = the tour operators of the OTA / shore-excursion listings; Found by AI and Added by hand = direct providers */
@@ -9020,7 +9087,7 @@ function mrSearchClean(r) {
     GR.forEach(g => { const b = obj(bg[g]), bs = {}; ST.forEach(s => { bs[s] = int(obj(b.by_status)[s]); }); by[g] = { n: int(b.n), by_status: bs, contracts: mrNum(b.contracts) === null ? null : int(b.contracts) }; });   // contracts: the NetSuite lines of the group at the place (null from a server that does not say)
     const nh = obj(p.not_found_hint), ports = mrNearbyClean(nh).slice(0, 5), cards = arr(p.cards).slice(0, 60).map(card).filter(Boolean); cards.forEach((c, i) => { c.ci = i; });
     return { query: { port: str(q.port, 100), country: str(q.country, 80) }, found: p.found === true && !!pl, place: pl, other_countries: arr(p.other_countries).map(x => str(x, 80)).filter(Boolean).slice(0, 8), capped: p.capped === true, warning: str(p.warning, 200),
-      coverage: { samples: int(cv.samples), contracts: int(cv.contracts), suppliers: int(cv.suppliers), other_contracts: int(cv.other_contracts), labour_n: int(cv.labour_n), by_group: by }, cards: cards, hint: ports.length ? { country: str(nh.country, 80), fallback: nh.fallback === true, ports: ports } : null };
+      coverage: { samples: int(cv.samples), contracts: int(cv.contracts), suppliers: int(cv.suppliers), other_contracts: int(cv.other_contracts), labour_n: int(cv.labour_n), by_group: by, segments: mrSegCoverageClean(cv.segments) }, cards: cards, hint: ports.length ? { country: str(nh.country, 80), fallback: nh.fallback === true, ports: ports } : null };
   });
   const gc = {}, cc = {}; GR.forEach(g => { gc[g] = int(obj(r.group_counts)[g]); }); CL.forEach(c => { cc[c] = int(obj(r.class_counts)[c]); });
   return { updated_ms: mrMs(r.updated_ms), contracts_ms: mrMs(r.contracts_ms), truncated: r.truncated === true, stale: r.stale === true, places: places, group_counts: gc, class_counts: cc,
@@ -9243,7 +9310,8 @@ function mrSearchOffers(parts) {   // parts = the cleaned answers of api_mrSampl
     else { const mine = rows.filter(x => key(x.source_name, x.source_type) === e.k).map(x => x.amount_usd); if (!partial && mine.length) p50 = mrSearchMedian(mine); else { const w = e.med.filter(x => x[0] !== null && x[1] > 0), tw = w.reduce((a, x) => a + x[1], 0); p50 = tw ? w.reduce((a, x) => a + x[0] * x[1], 0) / tw : null; approx = true; } }
     return { name: e.name, type: e.type, n: e.n, min: e.min, p50: p50, max: e.max, approx: approx, sup_names: e.names.slice(0, 5), sup_n: Math.max(e.names.length, e.supMax) };
   }).sort((a, b) => b.n - a.n || String(a.name).localeCompare(String(b.name)));
-  return { by: by, rows: rows, total: total, partial: partial, sourceTotal: Math.max(by.length, srcTot) };   // sourceTotal > by.length: the list of sources is cut ("N of M sources listed")
+  const sg = mrSegSum(parts.map(r => r.segment_counts));   // what each segment chip of the card would give: null from an older server
+  return Object.assign({ by: by, rows: rows, total: total, partial: partial, sourceTotal: Math.max(by.length, srcTot) }, sg ? { segCounts: sg } : {});   // sourceTotal > by.length: the list of sources is cut ("N of M sources listed")
 }
 /* a row of the offers of a card. group = the service group of the card: the ETL calls "Por Hora" every guide tour shorter than 3 hours (or of unknown length) and its price is the WHOLE tour, so a guide row says "Whole tour" and shows its hours;
    a vehicle "Por Hora" is a real price per hour. The note of the row (inferred from a per-person listing, proxy of a guide fee...) sits under the tour name, as in the Benchmark drill-down. */
@@ -9264,14 +9332,15 @@ function mrSearchNoteEn(note) {
   });
   return out.join('; ');
 }
-function mrSearchRowHtml(r, group, cs) {
+function mrSearchRowHtml(r, group, cs, showSeg) {
   const orig = r.currency && r.currency !== 'USD' && r.amount_local != null ? '<small class="hint" style="display:block">' + esc(r.currency + ' ' + mrMoney(r.amount_local)) + '</small>' : '', link = mrAiLink(r.url, 'Listing'), note = mrSearchNoteEn(r.note);
   return '<tr><td class="n"><b>' + esc(mrUsd(r.amount_usd)) + '</b>' + orig + '</td><td>' + esc(mrSearchRowUnit(r, group)) + '</td><td class="wr">' + esc(r.source_name || '—') + (r.source_type ? ' <span class="chip">' + esc(mrSearchSrcType(r.source_type)) + '</span>' : '') + '</td><td class="wr">' + (r.supplier_name ? mrContactNameHtml(r.supplier_name, cs, group) : '—') + '</td>' +
-    '<td class="wr">' + (r.shore_name ? esc(r.shore_name) : '<span class="muted">—</span>') + (note ? '<small class="hint" style="display:block">' + esc(note) + '</small>' : '') + (link ? '<div>' + link + '</div>' : '') + '</td><td class="n">' + esc(mrSamplePax(r) || '—') + '</td><td class="n">' + esc(r.hours == null ? '—' : r.hours) + '</td><td>' + esc(mrSampleDate(r.seen_on) || '—') + '</td></tr>';
+    '<td class="wr">' + (r.shore_name ? esc(r.shore_name) : '<span class="muted">—</span>') + (note ? '<small class="hint" style="display:block">' + esc(note) + '</small>' : '') + (link ? '<div>' + link + '</div>' : '') + '</td>' + (showSeg ? '<td class="seg">' + mrSegChipsHtml(r.segment) + '</td>' : '') + '<td class="n">' + esc(mrSamplePax(r) || '—') + '</td><td class="n">' + esc(r.hours == null ? '—' : r.hours) + '</td><td>' + esc(mrSampleDate(r.seen_on) || '—') + '</td></tr>';
 }
 const MR_SEARCH_ROWS = 10;   // offers listed before "Show all"
 function mrSearchDetailsHtml(c, o) {   // o = {det: {state, err, by, rows, total, partial, all}, place: the entry of the answer, pi}
   o = o || {}; const d = o.det || {}, parts = [], m = c.market, k = c.contracts, pi = o.pi == null ? 0 : o.pi, pf = mrSearchPreflight(o.place ? [o.place] : [], c.group), money = v => (v === null || v === undefined ? '—' : mrUsd(v));
+  const selSeg = mrSegSplit(d.seg), showSeg = c.group === 'vehicle' && (!!d.segCounts || selSeg.length > 0 || (d.rows || []).some(x => x.segment)), segBar = showSeg ? mrSegFilterHtml(d.segCounts || null, selSeg, { scope: c.id, busy: d.state === 'loading', cardNote: true }) : '';   // the segment filter of a vehicle card: it stays while the offers load again
   if (m) {
     let b = '';
     if (d.state === 'loading') b = '<p class="muted" role="status"><span class="spin"></span> Loading the offers…</p>';
@@ -9282,13 +9351,13 @@ function mrSearchDetailsHtml(c, o) {   // o = {det: {state, err, by, rows, total
         return '<div class="mr-item"><div><b>' + esc(x.name || 'Unknown source') + '</b>' + (x.type ? ' <span class="chip">' + esc(mrSearchSrcType(x.type)) + '</span>' : '') + '<div class="hint">' + esc(mrThousands(x.n) + ' offer' + (x.n === 1 ? '' : 's') + ' · from ' + money(x.min) + ' · typical ' + (x.approx ? '≈' : '') + money(x.p50) + ' · highest ' + money(x.max)) + '</div>' + names + '</div></div>';
       }).join('') + '</div>' : '';
       const shownRows = d.all ? rows : rows.slice(0, MR_SEARCH_ROWS);
-      const tbl = rows.length ? '<h4 style="margin-top:12px">Cheapest offers' + (rows.length > shownRows.length ? ' (' + shownRows.length + ' of ' + mrThousands(rows.length) + ')' : ' (' + rows.length + ')') + '</h4><div class="tbl-wrap mr-st-w mr-st-o"><table class="list mr-st"><thead><tr><th class="n">Price (USD)</th><th>Unit</th><th>Source</th><th>Supplier</th><th>Tour / listing</th><th class="n">Pax</th><th class="n">Hours</th><th>Seen</th></tr></thead><tbody>' + shownRows.map(r => mrSearchRowHtml(r, c.group, d.cs)).join('') + '</tbody></table></div>' +
+      const tbl = rows.length ? '<h4 style="margin-top:12px">Cheapest offers' + (rows.length > shownRows.length ? ' (' + shownRows.length + ' of ' + mrThousands(rows.length) + ')' : ' (' + rows.length + ')') + '</h4><div class="tbl-wrap mr-st-w mr-st-o"><table class="list mr-st"><thead><tr><th class="n">Price (USD)</th><th>Unit</th><th>Source</th><th>Supplier</th><th>Tour / listing</th>' + (showSeg ? '<th>Segment</th>' : '') + '<th class="n">Pax</th><th class="n">Hours</th><th>Seen</th></tr></thead><tbody>' + shownRows.map(r => mrSearchRowHtml(r, c.group, d.cs, showSeg)).join('') + '</tbody></table></div>' +
         (rows.length > shownRows.length ? '<div class="mr-pager"><button type="button" class="btn sm" data-more="' + esc(c.id) + '">Show all ' + mrThousands(rows.length) + ' loaded offers</button></div>' : '') : '';
       const nBy = (d.by || []).length, cut = (d.sourceTotal || 0) > nBy;   // the server groups the sources by publisher; when it still has more than it sends, say how many are listed and never say that the figures count all of them
       const note = (d.partial ? '<p class="mr-note">Only the cheapest 100 offers of each service are loaded' + (d.total ? ' (' + mrThousands(d.total) + ' in all)' : '') + (cut ? '.' : '; the figures by source count all of them.') + '</p>' : '') + (cut ? '<p class="mr-note">' + mrThousands(nBy) + ' of ' + mrThousands(d.sourceTotal) + ' sources listed.</p>' : '') + (m.services_n > m.services.length ? '<p class="mr-note">' + m.services_n + ' services are behind this card; the ' + m.services.length + ' with most offers are listed.</p>' : '');
-      b = (list || tbl) ? list + tbl + note : '<div class="empty" role="status">No individual offers were found for this card. The prices come from the benchmark file; the individual rates may not be imported yet.</div>';
+      b = (list || tbl) ? list + tbl + note : selSeg.length ? '<div class="empty" role="status">No offer of this card has all the selected segments.</div>' : '<div class="empty" role="status">No individual offers were found for this card. The prices come from the benchmark file; the individual rates may not be imported yet.</div>';
     }
-    parts.push('<div class="mr-sec"><h4>Offers by source</h4>' + b + '</div>');
+    parts.push('<div class="mr-sec"><h4>Offers by source</h4>' + segBar + b + '</div>');
   }
   if (k) {
     const rows = (k.sample || []).map(x => { const ms = MR_CT_STATUS[x.status]; return '<tr><td>' + esc(x.contract || '—') + '</td><td>' + (ms ? '<span class="chip ' + ms[1] + (x.status === 'pending' ? ' mr-ind' : '') + '">' + esc(ms[0]) + '</span>' : '—') + '</td><td class="wr">' + esc(x.item || '—') + '</td><td class="n">' + esc(x.pax === null ? '—' : x.pax) + '</td><td class="n">' + esc(x.hours === null ? '—' : x.hours) + '</td><td class="n">' + esc(x.usd === null ? '—' : mrMoney2(x.usd)) + '</td><td class="wr">' + (x.blocked || !x.vendor ? '<span class="muted" title="This vendor is on the do-not-contact list">Not shown</span>' : esc(x.vendor)) + '</td></tr>'; }).join('');
@@ -9349,7 +9418,8 @@ function mrSearchPlaceHtml(data, s, pv) {
     body = '<div class="card empty mr-s-empty" role="status"><b>' + esc((cl ? cl[2].replace(/ at these places\.$/, () => ' at ' + name + '.') : 'No offers of this class at ' + name + '.') + ' ' + n + ' other transfer and vehicle card' + (n === 1 ? '' : 's') + ' here.') + '</b><div style="margin-top:10px"><button type="button" class="btn sm" data-c="all">Show all vehicle classes</button></div></div>';
   }
   else body = mrSearchEmptyHtml(p, pi, s.group, q ? 'Nothing at ' + name + ' matches “' + q + '”.' : s.group === 'all' ? (oc > 0 ? 'No market rates or contract lines for transfers, vehicles, guides or staff at ' + name + '; ' + mrThousands(oc) + ' other contracted service' + (oc === 1 ? ' is' : 's are') + ' in Partners > Contracts.' : name + ' has no market rates or contract lines yet.') : '', ctEmpty ? ' ' + ctBtn : '');
-  return '<section class="mr-sp" aria-label="' + esc(name) + '">' + head + notesHtml + body + '</section>';
+  const segHtml = s.group === 'all' || s.group === 'vehicle' ? mrSegCoverageHtml(p.coverage.segments) : '';   // the transport prices of the place by segment, zeros flagged (not on the guide and staff views)
+  return '<section class="mr-sp" aria-label="' + esc(name) + '">' + head + notesHtml + segHtml + body + '</section>';
 }
 /* A Source, Source type or text filter keeps the cards that INCLUDE the chosen source (or text); the price, typical price and offer count of a card, and the header total, still cover every source of the card (the answer only carries each source's count and minimum),
    so the page says it, in one line under the header, while one of those filters is on */
@@ -9566,9 +9636,17 @@ async function mrTabSearch(ctx) {
     '<div class="mr-s-row" id="mrSClsRow"><span class="mr-s-lbl" id="mrSlC">Vehicle</span><div class="mr-capbar mr-s-chips" id="mrSCls" role="group" aria-labelledby="mrSlC"></div></div></div><div id="mrSRes"></div>';
   const pl = $('#mrSPl', box), grp = $('#mrSGrp', box), cls = $('#mrSCls', box), clsRow = $('#mrSClsRow', box), res = $('#mrSRes', box), cnt = $('#mrSCnt', box), aiBar = $('#mrSAi', box), popular = mrPlacePopular(st.ports, mrCustomPlaces(), 8);
   /* the keyboard focus survives a redraw: what had it is found again by its data attribute */
-  const ATTRS = ['data-g', 'data-c', 'data-sort', 'data-ft', 'data-fclear', 'data-fmore', 'data-fopen', 'data-view', 'data-more'];
-  const focusKey = () => { const a = document.activeElement; if (!a || !a.getAttribute || !box.contains(a)) return null; const at = ATTRS.find(x => a.hasAttribute(x)); return at ? { at: at, v: a.getAttribute(at), fv: a.getAttribute('data-fv') } : null; };
-  const refocus = k => { if (!k) return; const n = $$('[' + k.at + ']', box).find(x => x.getAttribute(k.at) === k.v && x.getAttribute('data-fv') === k.fv); if (n && n.focus && !n.disabled) n.focus(); };
+  const ATTRS = ['data-g', 'data-c', 'data-sort', 'data-ft', 'data-fclear', 'data-fmore', 'data-fopen', 'data-view', 'data-more', 'data-seg', 'data-dretry'];
+  const focusKey = () => { const a = document.activeElement; if (!a || !a.getAttribute || !box.contains(a)) return null; const at = ATTRS.find(x => a.hasAttribute(x)), cd = at && a.closest ? a.closest('article[data-card]') : null; return at ? { at: at, v: a.getAttribute(at), fv: a.getAttribute('data-fv'), card: cd ? cd.getAttribute('data-card') : '' } : null; };   // card: the card the control is in ('' for the controls of the top)
+  /* what had the focus is found again by its data attribute. The page does not scroll for it (preventScroll): the control is put back where it was, and the person may be looking at rows far from it.
+     A control that removes itself when it is pressed has no twin to take the focus: a segment chip's Clear (only drawn while something is picked: the first chip of the same card filter takes it, as in the rates window), "Show all N loaded offers" (it is not drawn once all are shown) and "Try again" (the card draws "Loading the offers"):
+     those two give it to the first control still in the SAME card (never another card), so the keyboard does not fall to the page. Nothing is moved for a person who is somewhere else: the key is taken from where the focus is when the card is drawn */
+  const refocus = k => {
+    if (!k) return; const all = $$('[' + k.at + ']', box), own = k.at === 'data-seg' ? all.filter(x => x.getAttribute('data-seg') === k.v) : [];
+    const n = all.find(x => x.getAttribute(k.at) === k.v && x.getAttribute('data-fv') === k.fv) || own.find(x => x.getAttribute('data-fv')) || own[0]; if (n && n.focus && !n.disabled) { n.focus({ preventScroll: true }); return; }
+    if (!k.card || (k.at !== 'data-more' && k.at !== 'data-dretry')) return;
+    const card = $$('article[data-card]', box).find(x => x.getAttribute('data-card') === k.card), nb = card ? $$('button, a[href], input, select, textarea', card).find(x => !x.disabled) : null; if (nb && nb.focus) nb.focus({ preventScroll: true });
+  };
   const findCard = id => { const ps = (s.data && s.data.places) || []; for (let pi = 0; pi < ps.length; pi++) { const c = ps[pi].cards.find(x => x.id === id); if (c) return { pi: pi, card: c, place: ps[pi] }; } return null; };
   let aiLast = null;
   const drawBar = () => {
@@ -9618,10 +9696,10 @@ async function mrTabSearch(ctx) {
     const id = f.card.id, d = s.det[id] || (s.det[id] = { open: true, state: 'idle' }), seq = s.seq, pl2 = mrSearchSamplesPlace(f.place), tok = d.tok = (d.tok || 0) + 1, mine = () => d.tok === tok && s.det[id] === d;
     d.state = 'loading'; d.err = ''; inflight.add(d); redrawCard(id);
     try {
-      const got = await Promise.all(f.card.market.services.map(sv => mrApi('api_mrSamples', mrSamplesReq(pl2, sv, { limit: MR_SMP_LIMIT, group_sources: true, variant: f.card.variant, card_kind: f.card.unit_kind })).then(mrSamplesClean)));   // the card's own variant and kind: the server keeps only its rows, so the offers agree with the card (n, From, typical)
+      const got = await Promise.all(f.card.market.services.map(sv => mrApi('api_mrSamples', mrSamplesReq(pl2, sv, { limit: MR_SMP_LIMIT, group_sources: true, variant: f.card.variant, card_kind: f.card.unit_kind, segment: d.seg })).then(mrSamplesClean)));   // the card's own variant and kind: the server keeps only its rows, so the offers agree with the card (n, From, typical)
       if (!mine()) return;   // a newer request (or a newer search) took over this card
       if (s.seq !== seq) { d.state = 'idle'; return; }   // a newer search replaced the answer this card belongs to: it can be asked again
-      Object.assign(d, mrSearchOffers(got), { state: 'done' });
+      Object.assign(d, { segCounts: null }, mrSearchOffers(got), { state: 'done' });
     } catch (e) {
       if (!mine()) return;
       if (e === MR_STOP || (e && e.mrStop) || s.seq !== seq) { d.state = 'idle'; return; }   // a lost session or a replaced answer leaves nothing half-loaded: View offers asks again
@@ -9673,6 +9751,10 @@ async function mrTabSearch(ctx) {
     if (t.closest('[data-fmore]')) { s.srcAll = !s.srcAll; drawResults(); return; }
     if (t.closest('[data-fopen]')) { s.filtersOpen = !s.filtersOpen; drawResults(); return; }
     if ((el = t.closest('[data-view]'))) { toggleView(el.dataset.view); return; }
+    if ((el = t.closest('[data-seg]'))) {   // a segment chip of an open card: the offers are asked again with the labels picked (data-seg = the card, data-fv = the label, '' = Clear)
+      if (el.getAttribute('aria-disabled') === 'true') return; const id = el.getAttribute('data-seg'), f = findCard(id), d = f && s.det[id]; if (!f || !d || !f.card.market || d.state === 'loading') return;
+      d.seg = mrSegToggle(d.seg, el.getAttribute('data-fv')); d.all = false; loadOffers(f); return;
+    }
     if ((el = t.closest('[data-more]'))) { const d = s.det[el.dataset.more]; if (d) { d.all = true; redrawCard(el.dataset.more); } return; }
     if ((el = t.closest('[data-dretry]'))) { const f = findCard(el.dataset.dretry); if (f) { const d = s.det[f.card.id]; if (d) { d.state = 'idle'; loadOffers(f); } } return; }
     if ((el = t.closest('[data-ai]'))) { const a = el.dataset.ai.split(':'); openSuppliers(placesOf(a[0]), a[1] === 'sel' ? s.group : a[1], true); return; }
@@ -9961,20 +10043,38 @@ async function mrRateModal(ctx, p, P, s, cap) {   // cap (optional): the capacit
   const ov = mrOverlay('<div class="mr-mh"><div><h3>' + esc(label) + '</h3><div class="hint"' + (raw ? ' title="' + esc('In the file: ' + raw) + '"' : '') + '>' + esc(place) + '</div></div><div class="mr-mact"><button class="btn sm" id="mrX">Close</button></div></div>' +
     '<div class="mr-strip" role="group" aria-label="Benchmark of this service" style="margin-top:10px">' + [['P25', mrUsd(s.p25)], ['P50 (median)', mrUsd(s.p50)], ['P75', mrUsd(s.p75)], ['Rates behind it', s.n == null ? '—' : String(s.n)]].concat(cap ? [['Capacity', mrCapLabel(cap)]] : []).map(x => '<div><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>').join('') + '</div><div id="mrSmp" aria-live="polite"></div>', 'rate');
   if (!ov) return;
-  const root = ov.m, alive = () => root.isConnected, host = $('#mrSmp', root), A = { busy: true, err: '', res: null, sort: { k: '', d: 'asc' }, admin: isAdminRole(), more: false };
+  const root = ov.m, alive = () => root.isConnected, host = $('#mrSmp', root), A = { busy: true, err: '', res: null, sort: { k: '', d: 'asc' }, admin: isAdminRole(), more: false, seg: [], segBusy: false };
   const draw = () => { host.innerHTML = mrSamplesHtml(A); }, port = { port: P.port || p.port || p.city, country: P.country || p.country || '' };
+  /* draw() replaces everything inside the window body, so the control that has the keyboard focus is lost. redraw() draws and then looks at where the focus is NOW (an answer can come while the person has moved on):
+     on a control of the body that comes back (the same chip, sort header or Load more button) it goes back to that control; lost to the page (nothing, or the body) or on a control that is gone (Clear, a link of a row) it goes to fallback() (a chip, the Load more button, or the window);
+     on anything else (Close, the window itself) it is left alone. still: the page must not scroll for the focus (Load more: the new button is below the rows just added, the person is looking at the first of them) */
+  const redraw = (fallback, still) => {
+    const a = document.activeElement, lost = !a || a === document.body || a === document.documentElement, mine = !lost && host.contains(a);
+    const key = mine ? ['data-seg', 'data-sk', 'data-more'].find(x => a.hasAttribute(x)) : '', val = key ? a.getAttribute(key) : null, fv = key === 'data-seg' ? a.getAttribute('data-fv') : null;
+    draw(); if (!lost && !mine) return;
+    const same = key ? $$('[' + key + ']', host).find(x => x.getAttribute(key) === val && (key !== 'data-seg' || x.getAttribute('data-fv') === fv)) : null, nb = same || (fallback ? fallback() : null); if (nb && nb.focus && !nb.disabled) { if (still) nb.focus({ preventScroll: true }); else nb.focus(); }
+  };
   $('#mrX', root).onclick = ov.close; draw();
-  const page = async off => mrSamplesClean(await mrApi('api_mrSamples', mrSamplesReq(port, s, { offset: off, cap: cap })));
+  const page = async off => mrSamplesClean(await mrApi('api_mrSamples', mrSamplesReq(port, s, { offset: off, cap: cap, segment: A.seg })));
   try { A.res = await page(0); } catch (e) { A.err = mrMsg(e); }
   if (!alive()) return; A.busy = false; draw();
   host.onclick = async e => {
+    const sg = e.target.closest('[data-seg]');
+    if (sg) {   // a segment chip: the first page is asked again with the labels picked (the counts of the chips come back unchanged); the chip keeps the focus
+      if (sg.getAttribute('aria-disabled') === 'true' || A.segBusy || A.more || !A.res) return;
+      const lab = sg.getAttribute('data-fv'), next = mrSegToggle(A.seg, lab), back = A.seg, back2 = A.res, focusSeg = () => { const all = $$('[data-seg]', host), nb = all.find(x => x.getAttribute('data-fv') === lab) || all[0]; return nb; };
+      A.seg = next; A.segBusy = true; redraw(focusSeg);
+      try { const nx = await page(0); if (!alive()) return; A.res = nx; } catch (x) { A.seg = back; A.res = back2; if (alive()) toast(mrMsg(x) || 'Could not apply the segment filter.', 5000); }
+      if (alive()) { A.segBusy = false; redraw(focusSeg); }
+      return;
+    }
     const sk = e.target.closest('[data-sk]');
     if (sk) { const k = sk.dataset.sk; A.sort = A.sort.k !== k ? { k: k, d: 'asc' } : A.sort.d === 'asc' ? { k: k, d: 'desc' } : { k: '', d: 'asc' }; draw(); const nb = $('[data-sk="' + k + '"]', host); if (nb && nb.focus) nb.focus(); return; }
     if (e.target.closest('[data-go-data]')) { ov.close(); ctx.st.tab = 'data'; renderMarket(ctx.body, ctx.live); return; }
-    if (e.target.closest('[data-more]') && A.res && !A.more) {
+    if (e.target.closest('[data-more]') && A.res && !A.more && !A.segBusy) {
       A.more = true; draw();
       try { const nx = await page(A.res.rows.length); if (!alive()) return; A.res = Object.assign({}, A.res, { rows: A.res.rows.concat(nx.rows), total: nx.total }); } catch (x) { if (alive()) toast(mrMsg(x) || 'Could not load more.', 5000); }
-      if (alive()) { A.more = false; draw(); const nb = $('[data-more]', host) || ov.m; if (nb && nb.focus) nb.focus(); }   // draw() replaced the button that had the focus: it goes back to a button (or the window), so Escape still closes the window
+      if (alive()) { A.more = false; redraw(() => $('[data-more]', host) || ov.m, true); }   // the button that had the focus was replaced: it goes back to a button (or the window), so Escape still closes the window, and the page does not scroll to it (it is under the 100 new rows); a person who moved on (Close, a sort header) keeps the focus where it is now
     }
   };
 }
