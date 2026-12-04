@@ -1129,6 +1129,7 @@ async function logout(force) {
   store.del('gc_token'); store.del('gc_role'); store.del('gc_name'); store.del('gc_username');
   Object.assign(S, { token: null, role: null, username: '', cam: null, camOk: false, inExam: false });
   ADM.srt = null;   // search / sort state of the admin tables is not kept for the next person
+  if (typeof hrResetUserState === 'function') hrResetUserState();   // the HR pages (Search profiles, Meetings, Outreach, Careers) start clean for the next person
   show('v-login');
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-act="logout"]'); if (b) logout(); });
@@ -1151,7 +1152,7 @@ $('#forgotBtn').onclick = async () => {
   if (f2.fpP !== f2.fpP2) return toast('The passwords do not match.');
   try { await api.api_forgotFinish(user, f2.fpC, f2.fpP); $('#lu').value = user; $('#lp').value = ''; toast('Password changed. Sign in with the new one.', 6000); } catch (e) { toast(e.message, 6000); }
 };
-function sessionLost() { ADM.srt = null; store.del('gc_token'); S.token = null; S.inExam = false; show('v-login'); toast('Your session has ended (it expired, or the account was deactivated). Please sign in again.', 6000); }
+function sessionLost() { ADM.srt = null; if (typeof hrResetUserState === 'function') hrResetUserState(); store.del('gc_token'); S.token = null; S.inExam = false; show('v-login'); toast('Your session has ended (it expired, or the account was deactivated). Please sign in again.', 6000); }
 function route() { (isStaff() || isProcRole()) ? loadAdmin() : loadHome(); }
 /* company logo (uploaded by the admin in Settings); cached locally so it appears instantly */
 function applyBranding(logo) {
@@ -1918,6 +1919,7 @@ async function renderAdmin() {
   if ((ADM.tab === 'team' || ADM.tab === 'settings') && !isAdminRole()) ADM.tab = 'dash';   // HR does not manage settings or the team
   $$('#admTabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === ADM.tab));
   const body = $('#admBody'); body.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
+  if (typeof srcHourWatchStop === 'function') srcHourWatchStop();   // leaving the Search profiles tab stops its hourly-limit timer (coming back sets it again while the limit still blocks)
   try {
     if (ADM.tab === 'market') await renderMarket(body, live);
     else if (ADM.tab === 'dash') await renderDash(body, live);
@@ -2817,13 +2819,54 @@ function srcNotReadyMsg(c, admin) {
   if (srcAiProvOf(c) === 'ai' || c.aiSearchAvailable) return c.aiSearchAvailable ? 'The search is not ready. Open the Search provider list and choose the AI web search.' : 'No Claude or Gemini key is saved yet. ' + (admin ? 'Add one in Settings (AI provider) first.' : 'Ask an admin to add it in Settings.');
   return 'The search provider is not connected yet. ' + (admin ? 'Enter its key here and press Save and test.' : 'Ask an admin to connect it.');
 }
-/* next to the "n searches" count: how many AI searches the click uses and how many are left today (nothing for Brave / Google) */
+/* how many AI searches THIS person can run right now: person_left of the server (the least of the person's hour, the person's day and the team's cap). null = the server does not say (an older one, or no AI limit): nothing changes then. */
+function srcPersonLeft(c) {
+  const v = c ? c.person_left : undefined; if ((typeof v !== 'number' && typeof v !== 'string') || v === '') return null;
+  const n = Number(v); return isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+/* which limit holds the person back: person_limit of the server ('hour' | 'day' | 'team'), only together with a personal figure. null = the server does not say (an older one): the generic texts stay. */
+function srcPersonLimit(c) {
+  if (srcPersonLeft(c) === null) return null;
+  const v = c.person_limit; return v === 'hour' || v === 'day' || v === 'team' ? v : null;
+}
+const SRC_PERSON_LIMIT = 'per-person hourly/daily limit';
+/* the name of the limit inside a sentence */
+function srcLimitWord(lim) { return lim === 'hour' ? 'per-person hourly limit' : lim === 'day' ? 'per-person daily limit' : SRC_PERSON_LIMIT; }
+/* what a person none of whose AI searches can run now is told, by the limit that holds them back (null = unknown). teamLeft = the team's searches left today: 0 = the team's day is used up too, and waiting an hour would not help. */
+function srcLimitText(lim, teamLeft) {
+  if (lim === 'team' || (lim === 'hour' && teamLeft === 0)) return 'No AI searches left today (team limit)';
+  if (lim === 'hour') return 'Wait for the hourly limit';
+  if (lim === 'day') return 'No AI searches left today';
+  return null;
+}
+/* the note next to the team's number when the person's own limit is lower: "you can run up to K now", or why nothing can run. '' = nothing to add. */
+function srcOwnLimitText(c, teamLeft) {
+  const mine = srcPersonLeft(c); if (mine === null || teamLeft === null || !(mine < teamLeft)) return '';
+  return mine > 0 ? 'you can run up to ' + mine + ' now' : srcLimitText(srcPersonLimit(c), teamLeft) || 'none can run right now: wait for the hourly limit';
+}
+/* next to the "n searches" count: how many AI searches the click uses and how many are left today (nothing for Brave / Google). When the person's OWN limit is lower than the click and than the team's figure, it says how many can run now. */
 function srcAiLeftText(c, n) {
   if (!c || !srcSearchReady(c) || srcAiProvOf(c) !== 'ai') return '';
-  const cap = Number(c.aiSearchDailyCap) || 0; if (!cap) return '';
-  const left = Math.max(0, cap - (Number(c.aiSearchUsedToday) || 0));
+  const cap = Number(c.aiSearchDailyCap) || 0, mine = srcPersonLeft(c), lim = srcPersonLimit(c), left = cap ? Math.max(0, cap - (Number(c.aiSearchUsedToday) || 0)) : null;
+  if (mine === 0 && lim && n > 0) return ' · ' + srcLimitText(lim, left);   // none can run now: the server says which limit holds the person back
+  if (mine !== null && mine < Math.min(n, left === null ? n : left)) return mine > 0 ? ' · you can run up to ' + mine + ' now (' + srcLimitWord(lim) + ')' : ' · no AI search can run now (' + SRC_PERSON_LIMIT + ')';
+  if (!cap) return '';
   return ' · uses ' + n + ' of the ' + left + ' AI searches left today' + (left < n ? ' (only ' + left + ' will run)' : '');
 }
+/* the figures a search / connection-test answer carries bring the cached search config up to date: remaining_today (the team's AI searches left today) and person_left with person_limit (this person's own figure and the limit that gives it).
+   Returns true when the page should READ THE CONFIG AGAIN: the answer does not fit it (more searches left than its daily limit: an admin changed the limit), or the config had a personal figure and this answer has none (it would be stale). Nothing is invented. */
+function srcQuotaApply(c, r) {
+  if (!c || !r || typeof r !== 'object') return false;
+  const num = v => ((typeof v !== 'number' && typeof v !== 'string') || v === '') ? null : (isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : null);
+  const cap = Number(c.aiSearchDailyCap) || 0, left = num(r.remaining_today), mine = num(r.person_left), lim = r.person_limit === 'hour' || r.person_limit === 'day' || r.person_limit === 'team' ? r.person_limit : null; let stale = false;
+  if (left !== null && cap) { if (left > cap) stale = true; else c.aiSearchUsedToday = cap - left; }
+  if (mine !== null) { c.person_left = mine; if (lim) c.person_limit = lim; else delete c.person_limit; }   // the figure and the limit that gives it go together: an answer that does not name the limit leaves it unknown, never a wrong one
+  else if (r.person_left === null) { delete c.person_left; delete c.person_limit; }   // the answer says there is no AI limit for this person
+  else if (r.person_left === undefined && srcPersonLeft(c) !== null) { delete c.person_left; delete c.person_limit; stale = true; }
+  return stale;
+}
+/* the button of the connection card: the test of an AI provider is one counted AI search, and it says so before the click */
+function srcTestLabel(prov, admin) { return (admin ? 'Save and test' : 'Test the connection') + (prov === 'ai' ? ' · uses 1 AI search' : ''); }
 function srcNoProviderError(msg) { return /connect a search|no (search|ai) provider|search is not configured|not configured/i.test(String(msg || '')); }
 function srcSearchHint(c, eng) {
   return srcSearchReady(c) && srcAiProvOf(c) === 'ai' ? 'Search is done by the AI web search of ' + srcAiName(eng || c.aiSearchProvider) + '. Results are public web pages found by the AI: open each one and confirm it yourself. No site is scraped or automated.' : '';
@@ -2917,12 +2960,15 @@ function srcNotesHtml(items) {
 /* what the server hid: hidden_low_score (a score under the limit: the button below brings them back) and hidden_no_title (match none of the job titles: never shown, no button). An older server only sends hidden_weak (all low scores). */
 function srcHiddenCounts(r) {
   r = r || {}; const num = v => Math.max(0, Math.floor(Number(v) || 0)), has = r.hidden_low_score !== undefined || r.hidden_no_title !== undefined;
-  return has ? { low: num(r.hidden_low_score), noTitle: num(r.hidden_no_title) } : { low: num(r.hidden_weak), noTitle: 0 };
+  const wt = r.weak_total, wtOk = (typeof wt === 'number' || (typeof wt === 'string' && wt.trim() !== '')) && isFinite(Number(wt)) && Number(wt) >= 0;   // weak_total = how many weaker matches exist (weak_items holds only the best weak_shown_max of them); an older server has no such count
+  return has ? { low: wtOk ? num(wt) : num(r.hidden_low_score), noTitle: num(r.hidden_no_title) } : { low: wtOk ? num(wt) : num(r.hidden_weak), noTitle: 0 };
 }
 /* what the server left out of the list, in plain words: weak = a low score only (already found: "Show them" costs nothing), noTitle = none of the job titles (another job: never shown), noise = resume templates / job boards / company pages (removed), known = already on the list from an earlier round (skipped) */
 function srcLeftOutHtml(o) {
-  o = o || {}; const n = v => Math.max(0, Math.floor(Number(v) || 0)), weak = n(o.weak), noTitle = n(o.noTitle), noise = n(o.noise), known = n(o.known), rows = [];
-  if (weak) rows.push('<li><b>' + weak + '</b><span>weaker match' + (weak === 1 ? '' : 'es') + ' (low score, usually not relevant). They are already found: showing them costs no AI search.</span><button class="btn sm" id="sWeak">Show them</button></li>');
+  o = o || {}; const n = v => Math.max(0, Math.floor(Number(v) || 0)), weak = n(o.weak), show = n(o.weakShow), noTitle = n(o.noTitle), noise = n(o.noise), known = n(o.known), rows = [];
+  const cut = o.weakCut && n(o.weakCut.shown) > 0 && n(o.weakCut.total) > n(o.weakCut.shown) ? { shown: n(o.weakCut.shown), total: n(o.weakCut.total) } : null;   // weakShow = how many of the weak ones can be shown (they came with the answer); weakCut = {shown, total} after "Show them" left some out
+  if (weak) rows.push('<li><b>' + weak + '</b><span>weaker match' + (weak === 1 ? '' : 'es') + ' (low score, usually not relevant). They are already found: ' + (show > 0 && weak > show ? 'showing up to ' + show : 'showing them') + ' costs no AI search.</span><button class="btn sm" id="sWeak">Show them</button></li>');
+  if (cut) rows.push('<li id="sWeakCut"><b>' + (cut.total - cut.shown) + '</b><span>Showing the ' + cut.shown + ' best of ' + cut.total + ' weaker matches. Add skills or a place to narrow the search.</span></li>');
   if (noTitle) rows.push('<li><b>' + noTitle + '</b><span>result' + (noTitle === 1 ? '' : 's') + ' match none of your job titles (another kind of job). Never shown.</span></li>');
   if (noise) rows.push('<li><b>' + noise + '</b><span>resume template' + (noise === 1 ? '' : 's') + ', job board' + (noise === 1 ? '' : 's') + ' or company page' + (noise === 1 ? '' : 's') + ' removed. They are not people.</span></li>');
   if (known) rows.push('<li><b>' + known + '</b><span>already on your list from an earlier round. Skipped.</span></li>');
@@ -2933,7 +2979,7 @@ function srcCapOk(v) { const s = String(v == null ? '' : v).trim(); return /^\d{
 function srcChipHtml(on, yes, no) { return '<span class="chip ' + (on ? 'ok' : 'warn') + '">' + esc(on ? yes : no) + '</span>'; }
 function srcAiUsedLine(c) {
   const used = Number(c && c.aiSearchUsedToday) || 0, cap = Number(c && c.aiSearchDailyCap) || 0;
-  return '<p class="hint" id="cUsed" style="margin:10px 0 0">AI searches today: <b>' + used + ' / ' + (cap || '—') + '</b>. Each search of a place and a source counts as one.</p>';
+  return '<p class="hint" id="cUsed" style="margin:10px 0 0">AI searches today: <b>' + used + ' / ' + (cap || '—') + '</b>. Each search of a place and a source counts as one, and so does the connection test.</p>';
 }
 /* the search engine of the AI web search (only the engines whose key is saved): an admin chooses the default, HR sees it */
 function srcConnEngineHtml(c, admin) {
@@ -2975,7 +3021,7 @@ function srcConnCardHtml(c, admin) {
     '<p class="hint" style="margin:6px 0 0">Lists public profiles (LinkedIn, Upwork, Workana, XING, GitHub…) found with a web search. Results are public web pages: a person opens each one and confirms it. Keys are stored only on the server and are never shown again.</p>' +
     '<label for="cProv">Search provider</label><select id="cProv"' + (admin ? '' : ' disabled aria-describedby="cProvNote"') + '>' + SRC_AI_PROVIDERS.map(p => '<option value="' + p[0] + '"' + (p[0] === prov ? ' selected' : '') + '>' + esc(p[1]) + '</option>').join('') + '</select>' + (admin ? '' : '<p class="hint" id="cProvNote" style="margin:6px 0 0">Only an admin can change the provider.</p>') +
     '<div id="cFields">' + srcConnFieldsHtml(prov, c, admin) + '</div>' +
-    '<div id="cErr" class="err hidden"></div><div class="kv" style="margin-top:12px"><button class="btn primary" id="cSave">' + (admin ? 'Save and test' : 'Test the connection') + '</button>' + (admin && (c.googleSearchConfigured || c.braveConfigured) ? '<button class="btn danger" id="cClear">Remove keys</button>' : '') + '</div></div>';
+    '<div id="cErr" class="err hidden"></div><div class="kv" style="margin-top:12px"><button class="btn primary" id="cSave">' + esc(srcTestLabel(prov, admin)) + '</button>' + (admin && (c.googleSearchConfigured || c.braveConfigured) ? '<button class="btn danger" id="cClear">Remove keys</button>' : '') + '</div></div>';
 }
 /*SRCAI-PURE-END*/
 /*SRCX-PURE-START*/
@@ -3101,8 +3147,9 @@ function srcPageHtml(left) { left = Math.max(0, Math.floor(Number(left) || 0)); 
 function srcLeftToday(c) { const cap = c && srcSearchReady(c) && srcAiProvOf(c) === 'ai' ? Number(c.aiSearchDailyCap) || 0 : 0; return cap ? Math.max(0, cap - (Number(c.aiSearchUsedToday) || 0)) : null; }
 function srcQuotaHtml(c) {
   const left = srcLeftToday(c); if (left === null) return '';
-  const cap = Number(c.aiSearchDailyCap) || 0, used = cap - left, pct = Math.round(100 * used / cap);
-  return '<span>AI searches today: <b>' + used + ' of ' + cap + '</b> used · ' + left + ' left</span><div class="track" role="img" aria-label="' + pct + '% of today’s AI searches used"><div class="fill ' + (pct >= 90 ? 'bad' : pct >= 70 ? 'warn' : 'ok') + '" style="width:' + pct + '%"></div></div>';
+  const cap = Number(c.aiSearchDailyCap) || 0, used = cap - left, pct = Math.round(100 * used / cap), note = srcOwnLimitText(c, left);
+  const own = note ? ' · ' + note : '';   // the person's own limit, only when it is lower than the team's
+  return '<span>AI searches today: <b>' + used + ' of ' + cap + '</b> used · ' + left + ' left' + own + '</span><div class="track" role="img" aria-label="' + pct + '% of today’s AI searches used"><div class="fill ' + (pct >= 90 ? 'bad' : pct >= 70 ? 'warn' : 'ok') + '" style="width:' + pct + '%"></div></div>';
 }
 /* the places a query object carries: the variants of the place (how people write it in profiles) and its country code; "Worldwide" has none */
 function srcLocVariants(l) {
@@ -3383,18 +3430,37 @@ const srcPlural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's'
 /* the cost line next to the button, and the cap check that runs before anything is sent: only the AI provider has a daily cap (a Brave / Google search costs no AI search) */
 function srcMoreCostText(n) { return 'uses ' + srcPlural(n, 'search', 'searches'); }
 function srcCapCheck(c, n) {
-  n = Math.max(0, Math.floor(Number(n) || 0)); const cap = c && srcAiProvOf(c) === 'ai' ? Number(c.aiSearchDailyCap) || 0 : 0;
-  if (!cap) return { run: n, left: null, blocked: false, msg: '' };
-  const left = Math.max(0, cap - (Number(c.aiSearchUsedToday) || 0));
-  if (left <= 0) return { run: 0, left: 0, blocked: true, msg: 'Daily AI search limit reached (' + cap + '). Try tomorrow or ask an admin to raise it in Sourcing > Connections.' };
+  n = Math.max(0, Math.floor(Number(n) || 0)); const ai = !!c && srcAiProvOf(c) === 'ai', cap = ai ? Number(c.aiSearchDailyCap) || 0 : 0, mine = ai ? srcPersonLeft(c) : null;
+  if (!cap && mine === null) return { run: n, left: null, blocked: false, msg: '' };
+  const left = cap ? Math.max(0, cap - (Number(c.aiSearchUsedToday) || 0)) : null;
+  if (cap && left <= 0) return { run: 0, left: 0, blocked: true, msg: 'Daily AI search limit reached (' + cap + '). Try tomorrow or ask an admin to raise it in Sourcing > Connections.' };
+  const room = left === null ? n : Math.min(n, left);   // what the team's limit allows; the person's own limit (person_left: the least of their hour, their day and the team's cap) can be lower
+  if (mine !== null && mine < room) {
+    const lim = srcPersonLimit(c);   // which limit it is, when the server says
+    if (mine > 0) return { run: mine, left: left, blocked: false, msg: 'Only ' + mine + ' of the ' + n + ' searches can run now (' + srcLimitWord(lim) + '): running ' + mine + '.' };
+    return { run: 0, left: left, blocked: true, msg: lim === 'day' ? 'No AI searches left today (' + srcLimitWord(lim) + '). Try tomorrow.' : lim === 'team' ? 'Daily AI search limit reached' + (cap ? ' (' + cap + ')' : '') + '. Try tomorrow or ask an admin to raise it in Sourcing > Connections.' : 'No AI search can run now (' + srcLimitWord(lim) + '). Wait for the hourly limit and try again.' };
+  }
+  if (left === null) return { run: n, left: null, blocked: false, msg: '' };
   return { run: Math.min(n, left), left: left, blocked: false, msg: left < n ? 'Only ' + left + ' of the ' + n + ' searches fit in today’s limit: running ' + left + '.' : '' };
 }
 /* the "Find more profiles" button (shown when the last search completed and fewer than 3 rounds were used); after the last round a line says so */
+/* why the button cannot run: [what it says, the tip]. hour / self / team = the limit the server names (person_limit); person = the person's own limit, not named; day = the team's day used up */
+const SRC_MORE_WHY = {
+  hour: ['Wait for the hourly limit', 'Your own limit of AI searches (' + srcLimitWord('hour') + ') is used up for now.'],
+  self: ['No AI searches left today', 'Your own daily limit of AI searches (' + srcLimitWord('day') + ') is used up. Try tomorrow.'],
+  team: ['No AI searches left today (team limit)', 'The team’s daily limit of AI searches is used up. Try tomorrow or ask an admin to raise it in Sourcing > Connections.'],
+  person: ['Wait for the hourly limit', 'Your own limit of AI searches (' + SRC_PERSON_LIMIT + ') is used up for now.'],
+  day: ['No AI searches left today', 'Try tomorrow or ask an admin to raise the daily limit in Sourcing > Connections.']
+};
 function srcMoreHtml(o) {
   o = o || {};
   if (!o.show) return o.done ? '<span class="hint" id="sMoreDone" role="status">All ' + SRC_MAX_ROUNDS + ' rounds used. Change the job titles or places to search again.</span>' : '';
   const n = Math.max(0, Math.floor(Number(o.n) || 0)), cost = srcMoreCostText(n), round = Number(o.round) || 2, what = round >= SRC_MAX_ROUNDS ? 'the place, the language and generic role words' : 'other job-title words';
   const tip = 'Find more · ' + cost + '. Runs the same places and sources again with ' + what + ' and skips the profiles already listed (round ' + round + ' of ' + SRC_MAX_ROUNDS + ').';
+  const wy = !o.busy && Object.prototype.hasOwnProperty.call(SRC_MORE_WHY, o.why) ? SRC_MORE_WHY[o.why] : null;
+  if (wy) {   // nothing can run: the button says why, never "uses 0 searches"
+    return '<button class="btn sm" id="sMore" disabled aria-disabled="true" title="' + esc(wy[0] + '. ' + wy[1]) + '">Find more profiles <span class="src-cost">· ' + esc(wy[0]) + '</span></button>';
+  }
   return o.busy ? '<button class="btn sm" id="sMore" disabled aria-busy="true"><span class="spin"></span> Searching…</button>'
     : '<button class="btn sm" id="sMore" title="' + esc(tip) + '">Find more profiles <span class="src-cost">· ' + esc(cost) + '</span></button>';
 }
@@ -3425,10 +3491,21 @@ function srcRoundQueries(sn, P, srcKeys, round, c, eng) {
   return qs.slice(0, SRC_MAX_QUERIES);
 }
 /* the number on the "Find more profiles" button: the searches the next round will really run (no blocked source, inside the team's daily limit) */
-function srcMoreCount(st, c, eng) {
-  const lp = st && st.lastPlan; if (!lp || !lp.snap) return 0;
+function srcMoreCount(st, c, eng) { return srcMoreCheck(st, c, eng).run; }
+/* the cap check of the next round: {run, left, blocked, msg}. blocked = nothing can run: the team's day (left 0) or this person's own limit */
+function srcMoreCheck(st, c, eng) {
+  const lp = st && st.lastPlan; if (!lp || !lp.snap) return { run: 0, left: null, blocked: false, msg: '' };
   const sn = srcNormAreas(JSON.parse(JSON.stringify(lp.snap))), n = srcRoundQueries(sn, srcPieces(sn), lp.srcKeys || [], ((st && st.rounds) || 1) + 1, c, eng).length;
-  return srcCapCheck(c, n).run;
+  return srcCapCheck(c, n);
+}
+/* why the next round cannot run: '' (it can); when the server names the limit (person_limit): 'hour', 'self' (the person's own day), 'team'; else 'day' (the team's daily limit is used up) or 'person' (the person's own limit, not named) */
+function srcMoreWhy(st, c, eng) {
+  const k = srcMoreCheck(st, c, eng); if (!k.blocked) return '';
+  const lim = srcPersonLeft(c) === 0 ? srcPersonLimit(c) : null;
+  if (lim === 'team') return 'team';
+  if (lim === 'hour') return k.left === 0 ? 'team' : 'hour';   // the team's day is used up too: waiting an hour would not help
+  if (lim === 'day') return k.left === 0 ? 'day' : 'self';
+  return k.left === 0 ? 'day' : 'person';
 }
 /* st = the Sourcing state (lastPlan, results, rounds, moreOk, loose), c = the search config (daily cap), eng = the engine key ('' = the server decides).
    -> {round, qs, req, note} or {error, blocked?} ('' error = nothing to do). The daily limit is checked here, before anything is sent. */
@@ -3501,6 +3578,34 @@ async function srcSaveChunks(items, send, size) {
 /* a place typed by hand without a country ("Leticia"): the search cannot tell it from people called Leticia, so the form says what to type */
 const srcPlaceTip = text => { const t = String(text == null ? '' : text).trim(); return t.length >= 2 && t.indexOf(',') < 0 ? 'Tip: add the country, e.g. ' + t + ', Colombia' : ''; };
 const srcLocTips = locs => (locs || []).filter(l => l && l.custom && !l.country && String(l.label || '').trim().length >= 2 && String(l.label).indexOf(',') < 0).map(l => String(l.label).trim());
+/* ---- "Do not contact": what the server answered. {added, rejected: [{value, reason}]}; an older server sends only {added} (known = false) ---- */
+function srcBlResult(r) {
+  r = r && typeof r === 'object' ? r : {};
+  const rej = (Array.isArray(r.rejected) ? r.rejected : []).filter(x => x !== null && x !== undefined).map(x => typeof x === 'object' ? { value: String(x.value == null ? '' : x.value), reason: String(x.reason == null ? '' : x.reason) } : { value: String(x), reason: '' });
+  return { added: Math.max(0, Math.floor(Number(r.added) || 0)), rejected: rej, known: Array.isArray(r.rejected) };
+}
+const srcBlLines = text => String(text == null ? '' : text).split(/\r?\n/).map(s => s.trim()).filter(Boolean);   // one entry per line, blank lines dropped
+/* the lines that stay in the box after an answer: the rejected ones (as typed when the server's value is one of the lines, else as the server wrote it). An older server does not say which: every line stays unless all of them were added. */
+function srcBlKeep(lines, o) {
+  if (!o.known) return o.added >= lines.length ? [] : lines.slice();
+  const rv = o.rejected.map(x => x.value.trim()).filter(Boolean), keep = [];
+  lines.forEach(l => { if (rv.indexOf(l) >= 0 && keep.indexOf(l) < 0) keep.push(l); });
+  rv.forEach(v => { if (lines.indexOf(v) < 0 && keep.indexOf(v) < 0) keep.push(v); });
+  return keep;
+}
+/* the message under the box (HTML, every value escaped): the rejected entries with their reason; '' when there is nothing to say */
+function srcBlErrorHtml(o, total) {
+  if (!o.known) { const bad = total - o.added; return bad > 0 ? esc(total === 1 ? 'That entry is not valid or is already on the list.' : bad + ' of the ' + total + ' entries were not added (not valid or already on the list). They stay in the box.') : ''; }
+  if (!o.rejected.length) return '';
+  const rows = o.rejected.slice(0, 20).map(x => '<li><span style="font-family:ui-monospace,Consolas,monospace;word-break:break-all">' + esc(x.value.slice(0, 120)) + '</span>' + (x.reason ? ': ' + esc(x.reason) : '') + '</li>').join('');
+  return esc(o.added ? 'These were not added (they stay in the box so you can fix them):' : 'Nothing was added. Fix these and try again:') + '<ul style="margin:6px 0 0 18px">' + rows + '</ul>' + (o.rejected.length > 20 ? '<div>… and ' + (o.rejected.length - 20) + ' more.</div>' : '');
+}
+/* the end of an add that stopped at an error (HTML, escaped): how many of all the entries the earlier calls did add, then the error; a first call that fails says only the error */
+function srcBlStopHtml(added, total, sent, message) { return '<div>' + esc(sent > 0 ? added + ' of ' + total + ' were added before the error: ' + message : message) + '</div>'; }
+function srcBlStaleHtml() { return '<div>The table below is out of date: open this tab again to reload it.</div>'; }
+/* the single buttons ("Do not contact" on a card or a pipeline row): a text when the server accepted nothing (the person is NOT on the list), '' otherwise; and the note when only part of it was accepted */
+function srcBlRefused(o) { return o.known && o.rejected.length && !o.added ? 'Not added to the do-not-contact list: ' + o.rejected.map(x => x.reason).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 2).join(' ') : ''; }
+function srcBlNote(o) { return o.added && o.rejected.length ? ' (' + o.rejected.length + ' not accepted: ' + (o.rejected[0].reason || o.rejected[0].value) + ')' : ''; }
 /*SRCQ-PURE-END*/
 /* a toast with one action button (the page's toast() has none): used after saving, to jump to the Pipeline tab */
 function srcToastAction(msg, label, fn, ms) {
@@ -3519,12 +3624,36 @@ function srcSaveXlsx(prefix, sheets) {
   catch (e) { toast((e && e.message) || 'Could not build the Excel file.', 6000); return null; }
 }
 
+/* what was read for the person who used the Search profiles page: the form and the list, the settings (they differ by role) and the directory counters. It never reaches the next person. */
+function srcResetUser() { ADM.src = null; ADM.cfg = null; ADM.dirStats = null; delete ADM.cfgAt; srcHourWatchStop(); }
+/* "Find more profiles" says "Wait for the hourly limit" from the last answer of the server and nothing else would ever change it: while the person's own HOURLY limit is what blocks the button, the settings are read again (quietly) 60 seconds later,
+   and again 60 seconds after that while it still blocks. One timer for the whole page: every drawing replaces it, sign-out and another person stop it. */
+const SRC_HOUR_RECHECK_MS = 60000; let srcHourTimer = null;
+function srcHourWatchStop() { if (srcHourTimer !== null) { clearTimeout(srcHourTimer); srcHourTimer = null; } }
+function srcHourWatch(on, fn) { srcHourWatchStop(); if (on) srcHourTimer = setTimeout(() => { srcHourTimer = null; fn(); }, SRC_HOUR_RECHECK_MS); }
+/* sign-out and an ended session (called by logout() and sessionLost() of the page): every per-person view of the HR pages starts clean for the next sign-in */
+function hrResetUserState() {
+  srcResetUser();
+  ['srcUser', 'srcTab', 'presetSpec', 'prefill', 'mtTeam', 'mtMine', 'mtUser', 'ou', 'cu', 'hrEmail'].forEach(k => { delete ADM[k]; });
+  /* the Candidates and Hiring pages: the search text, the filters, the list read for the person before and the tab they left go back to what the page has when it first loads */
+  ADM.q = ''; ADM.fStatus = ''; ADM.fRating = '';   // Candidates: search text, status and rating
+  ADM.hq = ''; ADM.hStatus = '';   // Hiring: search text and decision
+  ADM.list = [];
+  ADM.tab = 'dash';
+}
 async function renderSourcing(body, live = () => true) {
+  /* the person who opens this page. What continues after a wait (a search takes 10 to 40 seconds) belongs to nobody once they signed out, their session ended or somebody else signed in: it does NOTHING (no toast, no drawing, no write, no call) */
+  const tok0 = S.token, who0 = S.username, same = () => !!S.token && S.token === tok0 && S.username === who0, live0 = live; live = () => live0() && same();
+  if (ADM.srcUser !== S.username) { srcResetUser(); ADM.srcUser = S.username; }   // another person signed in without a sign-out (an expired session): nothing of the person before is shown
+  let cfgFresh = false;   // the settings were read just now (this very call): the Search tab does not read them a second time
   const mods = await getMods(); if (!live()) return;
-  if (!ADM.cfg) { try { ADM.cfg = await api.api_adminConfig(S.token); } catch (e) { try { ADM.cfg = { search: (await api.api_adminConnections(S.token)).search || {} }; } catch (x) { ADM.cfg = { search: {} }; } }   /* HR cannot read the settings, but can see whether the search is connected */ if (!live()) return; }
-  if (!ADM.dirStats) { try { ADM.dirStats = await api.api_adminDirectoryStats(S.token); } catch (e) { ADM.dirStats = []; } if (!live()) return; }
+  if (!ADM.cfg) { cfgFresh = true; let c0; try { c0 = await api.api_adminConfig(S.token); } catch (e) { try { c0 = { search: (await api.api_adminConnections(S.token)).search || {} }; } catch (x) { c0 = { search: {} }; } }   /* HR cannot read the settings, but can see whether the search is connected */ if (!live()) return; ADM.cfg = c0; ADM.cfgAt = Date.now(); }   // (written only while this is still the page of the person who asked)
+  if (!ADM.dirStats) { let ds; try { ds = await api.api_adminDirectoryStats(S.token); } catch (e) { ds = []; } if (!live()) return; ADM.dirStats = ds; }
   const T = SRC.tax;
   const st = ADM.src || (ADM.src = { tab: 'search', area: SRC.areas[0].key, areas: [], added: {}, rounds: 1, qlang: 'both', titles: '', skills: '', exclude: '', locs: [], contract: 'any', mode: 'any', exp: 'any', avail: 'any', langs: [], sources: { linkedin: true }, group: '', pageN: SRC_PAGE, weakPool: [], results: null, errors: [], saved: {}, locFilter: '', fStatus: '', q: '', engine: '', sortBy: 'score', dismissed: new Set(), hiddenWeak: 0, hiddenNoTitle: 0, loose: false, via: '' });
+  /* this page is still the page of the person who is signed in: the state is the current one and the same person still has a session */
+  const mine = () => ADM.src === st && same();
+  const stop = e => { if (!mine()) return true; if (isSessionErr(e)) { sessionLost(); return true; } return false; };   // an ERROR answer: nothing for a person who left (an ended session is theirs, not the next one's); the end of the session for the one who is here
   srcNormAreas(st); if (!(st.rounds >= 1)) st.rounds = 1;   // an older saved state has no extra areas / rounds
   st.sources = srcCleanSources(st.sources); if (!(st.pageN >= SRC_PAGE)) st.pageN = SRC_PAGE; if (!Array.isArray(st.weakPool)) st.weakPool = [];   // an older saved state may still list the removed open-web source (it is dropped, and it never runs) and has no page size / weak pool
   if (ADM.srcTab) { st.tab = ADM.srcTab; ADM.srcTab = null; }   // asked by another page (e.g. Outreach -> pipeline)
@@ -3543,7 +3672,31 @@ async function renderSourcing(body, live = () => true) {
     const valid = new Set(mods.map(m => m.key)); ADM.presetSpec = a.md.filter(m => valid.has(m.module)).map(m => m.module + ':' + m.level).join(',');
     ADM.tab = 'new'; renderAdmin();
   };
-  const draw = () => { box.onclick = null; box.onchange = null; box.oninput = null; box.onkeydown = null; box.onmousedown = null; box.onfocusin = null; box.onfocusout = null; ({ search: tabSearch, directory: tabDirectory, pipeline: tabPipeline, links: tabLinks, blacklist: tabBlacklist, conn: tabConn })[st.tab](); };
+  /* the numbers of the bar come from the server: the settings are read again when the Search tab opens, at most once every 60 seconds (an admin may have changed the daily limit, another page may have used searches), and at once when an answer does not fit them.
+     A quiet read: on a failure the page keeps what it has. */
+  const SRC_CFG_TTL = 60000, cfgAge = () => { const a = Date.now() - (Number(ADM.cfgAt) || 0); return a >= 0 ? a : Infinity; };   // how long ago they were read (a clock set back counts as long ago)
+  let cfgSeq = 0;
+  async function cfgSync() {
+    if (!mine()) return false;   // signed out, an ended session or another person: nothing is read (a read with no token is answered with SESSION_EXPIRED and would end the session of whoever signs in next)
+    const my = ++cfgSeq; let c = null;
+    try {
+      if (isAdminRole()) { try { c = await api.api_adminConfig(S.token); } catch (e) { if (isSessionErr(e)) throw e; c = null; } }
+      if (!c || !c.search) { if (!mine()) return false; c = { search: (await api.api_adminConnections(S.token)).search || {} }; }
+    } catch (e) { stop(e); return false; }
+    if (my !== cfgSeq || !mine() || !c.search) return false;   // a newer read exists, or the person left (or another one signed in) meanwhile: nothing is written
+    const was = !!(ADM.cfg && ADM.cfg.search && ADM.cfg.search.searchConfigured); ADM.cfg = Object.assign(ADM.cfg || {}, c); ADM.cfgAt = Date.now();
+    const ui = st.ui; if (st.tab === 'search' && ui && ui.alive()) { ui.info(); ui.drawFoot(); if (was !== !!c.search.searchConfigured) $('#srcTabs', body).outerHTML = tabsHtml(); }   // the bar, the cost line and the Find more box follow
+    return true;
+  }
+  /* the timer of "Wait for the hourly limit" (srcHourWatch): the quiet read; a read that FAILED is tried again in 60 seconds, but only while the Search tab is on screen and this is still the person who opened it:
+     from another tab of the page, after a sign-out or for another person it reads nothing and does not come back (drawing the Search tab again sets the timer when the limit still blocks) */
+  const onScreen = () => { const ui = st.ui; return st.tab === 'search' && !!ui && ui.alive(); };
+  const hourRecheck = async () => { if (!onScreen()) return; const ok = await cfgSync(); if (!ok && mine() && onScreen()) srcHourWatch(true, hourRecheck); };
+  /* the figures of the answer of a search (or a find-more round) go into the settings the bar is drawn from. An answer that does not fit them (more left than the daily limit, a personal figure that is gone) reads them again at ONCE (the 60 second pause does not apply);
+     any other answer reads them again when the last read is older than 60 seconds, so a daily limit that an admin raised or lowered shows in the bar within a minute, whichever way it went, and nothing is read twice inside the minute */
+  /* (go() and findMore() call it only after they checked mine(): the answer of a person who left changes nothing) */
+  const quotaFollow = ans => { if (srcQuotaApply(ADM.cfg && ADM.cfg.search, ans)) { ADM.cfgAt = 0; cfgSync(); } else if (!(cfgAge() < SRC_CFG_TTL)) cfgSync(); };
+  const draw = () => { srcHourWatchStop(); /* (leaving a tab stops the timer of the hourly limit; drawing the Search tab sets it again while the limit still blocks) */ box.onclick = null; box.onchange = null; box.oninput = null; box.onkeydown = null; box.onmousedown = null; box.onfocusin = null; box.onfocusout = null; ({ search: tabSearch, directory: tabDirectory, pipeline: tabPipeline, links: tabLinks, blacklist: tabBlacklist, conn: tabConn })[st.tab](); };
 
   /* ───────────── search ───────────── */
   function fillArea(reset) {
@@ -3640,18 +3793,20 @@ async function renderSourcing(body, live = () => true) {
     const drawNotes = () => { const h = $s('sNotes'); if (h) h.innerHTML = srcNotesHtml(srcNoteItems(st.failed && !(st.results || []).length ? (st.errors || []).slice(1) : st.errors, (st.results || []).length > 0, st.dismissed || (st.dismissed = new Set()))); };   // (a search that failed says why in its own panel: the first message is not repeated as a note)
     /* "Want more people?": one clear card under the list, with what it costs and what is left today */
     const moreHtml = () => {
-      if (!st.moreOk) return '';
+      if (!st.moreOk) { srcHourWatchStop(); return ''; }
       const rounds = st.rounds || 1, done = rounds >= SRC_MAX_ROUNDS, eng = srcEngineShown(ADM.cfg.search) ? srcEngineCur(ADM.cfg.search, st.engine) : '', n = srcMoreCount(st, ADM.cfg.search, eng), left = srcLeftToday(ADM.cfg.search);
-      const btn = srcMoreHtml({ show: !done, done: done, busy: st.searching === true, n: n, round: rounds + 1 });
+      const why = srcMoreWhy(st, ADM.cfg.search, eng), own = srcOwnLimitText(ADM.cfg.search, left);   // why: nothing can run now (the team's day or the person's own limit)
+      srcHourWatch(!done && st.searching !== true && (why === 'hour' || why === 'person'), hourRecheck);   // blocked by the person's HOURLY limit: read the settings again in 60 s (the hour may have passed); any other reason or no block: no timer
+      const btn = srcMoreHtml({ show: !done, done: done, busy: st.searching === true, n: n, round: rounds + 1, why: why });
       const body = done ? '<b>All ' + SRC_MAX_ROUNDS + ' search rounds are used</b><p>Change the job titles or the places to search again.</p>'
-        : '<b>Want more people?</b><p>Searches again with other job-title words' + ((st.results || []).filter(r => !r.directory).length ? ' and skips the ' + srcPlural((st.results || []).filter(r => !r.directory).length, 'profile') + ' you already have' : '') + (left === null ? '' : ' · ' + left + ' AI search' + (left === 1 ? '' : 'es') + ' left today') + '.</p>';
+        : '<b>Want more people?</b><p>Searches again with other job-title words' + ((st.results || []).filter(r => !r.directory).length ? ' and skips the ' + srcPlural((st.results || []).filter(r => !r.directory).length, 'profile') + ' you already have' : '') + (left === null ? '' : ' · ' + left + ' AI search' + (left === 1 ? '' : 'es') + ' left today' + (own ? ' (' + own + ')' : '')) + '.</p>';
       return '<div class="sx-more" id="sMoreBox"><div>' + body + (st.moreNote ? '<p id="sMoreNote" role="status">' + esc(srcMoreNoteText(st.moreNote)) + '</p>' : '') + '</div>' + (done ? '' : btn) + '</div>';
     };
     /* what was left out of the list and why, in plain words, with the button that brings the weak ones back (free: they were already found) */
     function drawFoot() {
       const h = $s('sFoot'); if (!h || !st.results) return;
       const weak = st.loose ? 0 : Math.max((st.weakPool || []).length, st.hiddenWeak || 0);
-      h.innerHTML = srcLeftOutHtml({ weak: weak, noTitle: st.hiddenNoTitle, noise: st.hiddenNoise, known: st.knownSkipped }) + moreHtml();
+      h.innerHTML = srcLeftOutHtml({ weak: weak, noTitle: st.hiddenNoTitle, noise: st.hiddenNoise, known: st.knownSkipped, weakShow: (st.weakPool || []).length, weakCut: st.weakCut }) + moreHtml();
     }
     function drawRes() {
       const R = st.results, res = $s('sRes'); if (!res) return;
@@ -3694,7 +3849,8 @@ async function renderSourcing(body, live = () => true) {
       if (!items.length) return toast('Nothing selected.');
       const noKey = items.filter(x => !x.url && !x.email).length; items = items.filter(x => x.url || x.email); if (!items.length) return toast('These contacts have no web page or email to save.');
       if (noKey) toast(noKey + ' contact(s) without a web page or email were skipped.');
-      const sa = srcSaveArea(st), run = await srcSaveChunks(items, part => api.api_adminProspectsAdd(S.token, part.map(x => srcPayload(x, sa.area, sa.also))));   // chunks of 100: the server keeps only the first 100 of a call
+      const sa = srcSaveArea(st), run = await srcSaveChunks(items, part => { if (!mine()) throw new Error('The page was closed.'); return api.api_adminProspectsAdd(S.token, part.map(x => srcPayload(x, sa.area, sa.also))); });   // chunks of 100: the server keeps only the first 100 of a call; a person who left sends no more of them
+      if (!mine()) return;   // the person left meanwhile: nothing is marked, said or drawn
       run.saved.forEach(x => { st.saved[x.url || x.email] = true; if (st.sel) st.sel.delete(x); });   // only what was really saved is marked
       if (run.error && isSessionErr(run.error)) return sessionLost();
       if (run.saved.length) srcToastAction(srcSavedToastText(run.added, run.skipped), 'Open Pipeline', srcOpenPipeline, 9000);
@@ -3707,9 +3863,9 @@ async function renderSourcing(body, live = () => true) {
       const ok = items.filter(x => x.url || x.email); if (!ok.length) return toast('These contacts have no web page or email.');
       const bo = busyOverlay('Saving to the pipeline…'); let found;
       try {
-        const sa = srcSaveArea(st); for (const part of ouChunk(ok, 100)) { await api.api_adminProspectsAdd(S.token, part.map(x => srcPayload(x, sa.area, sa.also))); part.forEach(x => { st.saved[x.url || x.email] = true; }); }
-        found = ouFindIds(ok, await api.api_adminProspects(S.token)); bo.close();
-      } catch (e) { bo.close(); if (isSessionErr(e)) return sessionLost(); return toast(e.message, 6000); }
+        const sa = srcSaveArea(st); for (const part of ouChunk(ok, 100)) { await api.api_adminProspectsAdd(S.token, part.map(x => srcPayload(x, sa.area, sa.also))); if (!mine()) { bo.close(); return; } part.forEach(x => { st.saved[x.url || x.email] = true; }); }
+        const pl = await api.api_adminProspects(S.token); if (!mine()) { bo.close(); return; } found = ouFindIds(ok, pl); bo.close();
+      } catch (e) { bo.close(); if (stop(e)) return; return toast(e.message, 6000); }
       drawRes();
       if (!found.ids.length) return toast('They were not found in the pipeline (they may be on the do-not-contact list).', 6000);
       if (found.missing) toast(found.missing + ' of them could not be saved (do-not-contact or invalid) and were left out.', 6000);
@@ -3720,7 +3876,7 @@ async function renderSourcing(body, live = () => true) {
     const showNoProv = on => { const h = $s('sNoProvBox'); if (h) h.innerHTML = on ? srcNoProviderHtml(ADM.cfg.search, isAdminRole()) : ''; };
     async function ensureProvider() {
       if (srcSearchReady(ADM.cfg.search)) return true;
-      try { ADM.cfg.search = (await api.api_adminConnections(S.token)).search || {}; } catch (e) { if (isSessionErr(e)) { sessionLost(); return false; } }
+      try { const s = (await api.api_adminConnections(S.token)).search || {}; if (!mine()) return false; ADM.cfg.search = s; } catch (e) { if (stop(e)) return false; }
       if (st.tab !== 'search') return false;
       if (srcSearchReady(ADM.cfg.search)) { $('#srcTabs', body).outerHTML = tabsHtml(); showNoProv(false); return true; }
       showNoProv(true); return false;
@@ -3743,7 +3899,7 @@ async function renderSourcing(body, live = () => true) {
       st.searching = true; const my = (st.reqId = (st.reqId || 0) + 1), done = () => { if (my === st.reqId) st.searching = false; };   // set BEFORE the first await (ensureProvider may call the network): a second click can never send a second paid search
       st.searchKind = loose ? 'loose' : 'new'; st.searchN = Math.min(pl.n, SRC_MAX_QUERIES);   // what the busy banner says
       const btn = $s('sGo'); if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Searching…'; }
-      if (!await ensureProvider()) { done(); const b0 = $s('sGo'); if (b0) { b0.disabled = false; b0.textContent = '🔎 Search profiles'; } return; }
+      if (!await ensureProvider()) { done(); if (!mine()) return; const b0 = $s('sGo'); if (b0) { b0.disabled = false; b0.textContent = '🔎 Search profiles'; } return; }
       drawEng(); showNoProv(false); drawRes();   // the results area says "Searching…" (placeholders for a new search, a banner above the list for the other kinds)
       const qs = []; pl.locs.forEach(l => pl.srcs.forEach(s => qs.push(srcQueryObj(srcQuery(st, pl.P, l, s), s.key, l, srcIntent(st, pl.P, l, 1)))));
       const terms = srcTerms(pl.P), ports = pl.P.locs.flatMap(l => [l.variants[0], srcLocName(l)]);
@@ -3754,23 +3910,23 @@ async function renderSourcing(body, live = () => true) {
       const snapshot = snap(pl, req.queries, eng, loose);   // what the Excel export says about this search (the form may change afterwards)
       const lastPlan = { snap: srcSnapState(st), srcKeys: pl.srcs.map(s => s.key), n: req.queries.length };   // what "Find more profiles" repeats
       try {
-        const r = await api.api_adminSourcingSearch(S.token, req), d = await dirP;
-        if (typeof r.remaining_today === 'number' && ADM.cfg.search && Number(ADM.cfg.search.aiSearchDailyCap)) ADM.cfg.search.aiSearchUsedToday = Math.max(0, Number(ADM.cfg.search.aiSearchDailyCap) - r.remaining_today);   // the "left today" figure follows the server
+        const r = await api.api_adminSourcingSearch(S.token, req), d = await dirP; if (!mine()) { done(); return; }   // the person left while it ran: the answer is dropped (no figures, no list, no message)
+        quotaFollow(r);   // the figures of the answer (the team's and the person's own) follow the server; an answer that does not fit the cached settings reads them again at once, any other when the last read is older than 60 s
         if (my === st.reqId) {
           if (merge) { srcLooseApply(st, r, d.results.map(srcFromDir)); st.lastSearch = Object.assign({}, st.lastSearch || {}, { minScore: snapshot.minScore }); }   // the list, the rounds, the ticks and the log stay
           else {
             st.results = d.results.map(srcFromDir).concat(r.results).sort((a, b) => b.score - a.score); st.errors = r.errors || []; st.locFilter = ''; st.sel = new Set();
             st.results.forEach((x, i) => { x._n = i; }); st.seq = st.results.length; st.rounds = 1; st.roundLog = []; st.moreNote = null; st.moreOk = true; st.lastPlan = lastPlan;   // a new search starts again at round 1
             st.dismissed = new Set(); { const hc = srcHiddenCounts(r); st.hiddenWeak = hc.low; st.hiddenNoTitle = hc.noTitle; } st.loose = loose; st.hiddenOtherSrv = Math.max(0, Math.floor(Number(r.hidden_other_place) || 0)); st.lastSearch = snapshot;
-            st.group = ''; st.pageN = SRC_PAGE; st.failed = false; st.weakPool = []; srcWeakPoolAdd(st, r.weak_items); st.hiddenNoise = Math.max(0, Math.floor(Number(r.hidden_noise) || 0)); st.knownSkipped = 0;   // a new search starts at the first tab of the groups, the first page, and with its own counters of what was left out
+            st.group = ''; st.pageN = SRC_PAGE; st.failed = false; st.weakCut = null; st.weakPool = []; srcWeakPoolAdd(st, r.weak_items); st.hiddenNoise = Math.max(0, Math.floor(Number(r.hidden_noise) || 0)); st.knownSkipped = 0;   // a new search starts at the first tab of the groups, the first page, and with its own counters of what was left out
           }
           st.via = srcEngineName(r.engine) || '';
         }
       }
       catch (e) {
-        done(); if (isSessionErr(e)) return sessionLost();
+        done(); if (stop(e)) return;
         if (merge) st.errors = (st.errors || []).concat(e.message);   // the list found so far stays
-        else { st.errors = [e.message]; const d = await dirP; st.results = d.results.map(srcFromDir).sort((a, b) => b.score - a.score); st.sel = new Set(); st.dismissed = new Set(); st.hiddenWeak = 0; st.hiddenNoTitle = 0; st.loose = false; st.via = ''; st.hiddenOtherSrv = 0; st.lastSearch = snapshot; st.moreOk = false; st.rounds = 1; st.roundLog = []; st.moreNote = null; st.lastPlan = lastPlan; st.failed = true; st.weakPool = []; st.hiddenNoise = 0; st.knownSkipped = 0; st.group = ''; st.pageN = SRC_PAGE; }   // (lastPlan: what these directory profiles are saved under)
+        else { st.errors = [e.message]; const d = await dirP; if (!mine()) return; st.results = d.results.map(srcFromDir).sort((a, b) => b.score - a.score); st.sel = new Set(); st.dismissed = new Set(); st.hiddenWeak = 0; st.hiddenNoTitle = 0; st.loose = false; st.via = ''; st.hiddenOtherSrv = 0; st.lastSearch = snapshot; st.moreOk = false; st.rounds = 1; st.roundLog = []; st.moreNote = null; st.lastPlan = lastPlan; st.failed = true; st.weakPool = []; st.weakCut = null; st.hiddenNoise = 0; st.knownSkipped = 0; st.group = ''; st.pageN = SRC_PAGE; }   // (lastPlan: what these directory profiles are saved under)
         if (srcNoProviderError(e.message)) { ADM.cfg.search = Object.assign({}, ADM.cfg.search, { searchConfigured: false }); st.errors = []; noProv = true; }   // the AI flags stay: the note can offer the AI key that exists
       }
       done();
@@ -3794,7 +3950,8 @@ async function renderSourcing(body, live = () => true) {
     }
     async function exportResultsRun(R) {
       const status = {};
-      try { (await api.api_adminProspects(S.token)).forEach(p => { if (p.url) status[p.url] = p.status; if (p.email) status[String(p.email).toLowerCase()] = p.status; }); } catch (e) { if (isSessionErr(e)) return sessionLost(); }   // the pipeline status is optional
+      try { (await api.api_adminProspects(S.token)).forEach(p => { if (p.url) status[p.url] = p.status; if (p.email) status[String(p.email).toLowerCase()] = p.status; }); } catch (e) { if (stop(e)) return; }   // the pipeline status is optional
+      if (!mine()) return;   // the person left while it was read: no file is saved for them
       const stat = r => { const k = status[r.url] || (r.email ? status[String(r.email).toLowerCase()] : ''); return k ? (SRC_STATUS[k] || [k])[0] : (st.saved && st.saved[r.url || r.email] ? 'Saved' : ''); };
       const info = Object.assign({}, st.lastSearch || {}, { via: st.via, rounds: st.roundLog || [], counts: { loaded: R.length, shown: resShown().length, inPlace: srcGroupCounts(R).in, notStated: srcGroupCounts(R).unknown, otherPlace: srcOtherCount(R), sameCountry: R.filter(r => srcLocMatch(r) === 'country').length, hiddenLow: Math.max((st.weakPool || []).length, st.loose ? 0 : st.hiddenWeak || 0), hiddenNoTitle: st.hiddenNoTitle, directory: R.filter(r => r.directory).length },
         filters: { group: hasPlace() ? (SRC_GROUP_LABELS[st.group] || '') : '', text: srtQ('src-res'), place: st.locFilter, sort: (SRC_SORTS.find(o => o[0] === (st.sortBy || 'score')) || [])[1] } });
@@ -3803,7 +3960,8 @@ async function renderSourcing(body, live = () => true) {
     /* the weaker matches the server already found come back WITH the answer (weak_items): showing them costs nothing. An older server sends only their count: then showing them repeats the search (it uses AI searches), so it asks first */
     async function showWeak() {
       if (st.searching) return toast('A search is already running: wait for it to finish.');
-      if ((st.weakPool || []).length) { const k = srcWeakReveal(st); toast(srcPlural(k, 'weaker match', 'weaker matches') + ' added to the list. Their scores are low: check each one before you use it.', 5000); drawRes(); return; }
+      const poolN = (st.weakPool || []).length, poolTotal = Math.max(poolN, st.hiddenWeak || 0);   // what can be shown and how many weaker matches there are: read BEFORE the reveal empties them
+      if ((st.weakPool || []).length) { const k = srcWeakReveal(st); st.weakCut = poolTotal > poolN ? { shown: poolN, total: poolTotal } : null; toast(srcPlural(k, 'weaker match', 'weaker matches') + ' added to the list. Their scores are low: check each one before you use it.', 5000); drawRes(); return; }
       const n = Math.min(plan().n, SRC_MAX_QUERIES);
       if (!await confirmBox('Show weaker matches?', '<p style="margin:0">This repeats the search with the weak-match filter off, so it uses ' + n + ' more AI search' + (n === 1 ? '' : 'es') + '. The weaker profiles are added to the list: nothing you already found is removed. They have low scores and are usually not relevant.</p>', 'Search again')) return;
       go({ loose: true });
@@ -3820,17 +3978,17 @@ async function renderSourcing(body, live = () => true) {
       const go0 = $s('sGo'), mb = $s('sMore'); if (go0) { go0.disabled = true; go0.innerHTML = '<span class="spin"></span> Searching…'; } if (mb) { mb.disabled = true; mb.setAttribute('aria-busy', 'true'); mb.innerHTML = '<span class="spin"></span> Searching…'; } showNoProv(false);
       /* the page of the Search tab as it is NOW; the whole bar is redrawn, so the keyboard goes to the profile count (keepProv: leave the "no provider" box as it is) */
       const finish = keepProv => { const ui = st.ui; if (st.tab !== 'search' || !ui || !ui.alive()) return; const b2 = ui.$s('sGo'); if (b2) { b2.disabled = false; b2.textContent = '🔎 Search profiles'; } ui.drawRes(); ui.info(); if (!keepProv) ui.showNoProv(noProv); const c = ui.$s('sResCount'); if (c && c.focus) c.focus({ preventScroll: true }); };
-      if (!await ensureProvider()) { done(); return finish(true); }
+      if (!await ensureProvider()) { done(); if (!mine()) return; return finish(true); }
       const eng = srcEngineShown(ADM.cfg.search) ? srcEngineCur(ADM.cfg.search, st.engine) : '', plan = srcMorePlan(st, ADM.cfg.search, eng);
       if (plan.error) { done(); finish(); return plan.error ? toast(plan.error, 6000) : undefined; } if (plan.note) toast(plan.note, 5000);
       drawEng();
       let failed = '';
       try {
-        const r = await api.api_adminSourcingSearch(S.token, plan.req);
-        if (typeof r.remaining_today === 'number' && ADM.cfg.search && Number(ADM.cfg.search.aiSearchDailyCap)) ADM.cfg.search.aiSearchUsedToday = Math.max(0, Number(ADM.cfg.search.aiSearchDailyCap) - r.remaining_today);
+        const r = await api.api_adminSourcingSearch(S.token, plan.req); if (!mine()) { done(); return; }   // the person left while it ran: the answer is dropped
+        quotaFollow(r);
         if (my === st.reqId) { srcMoreApply(st, r, plan); st.via = srcEngineName(r.engine) || st.via; }
       } catch (e) {
-        done(); if (isSessionErr(e)) return sessionLost(); failed = e.message; st.errors = (st.errors || []).concat(e.message);
+        done(); if (stop(e)) return; failed = e.message; st.errors = (st.errors || []).concat(e.message);
         if (srcNoProviderError(e.message)) { ADM.cfg.search = Object.assign({}, ADM.cfg.search, { searchConfigured: false }); st.errors = st.errors.filter(x => x !== e.message); noProv = true; }
       }
       done(); finish();
@@ -3875,7 +4033,7 @@ async function renderSourcing(body, live = () => true) {
       else if (g('#sXlsx')) exportResults();
       else if ((el = g('[data-nx]'))) { (st.dismissed || (st.dismissed = new Set())).add(el.dataset.nx); drawNotes(); }
       else if (g('#sUseAi')) {
-        try { ADM.cfg = await api.api_adminConfig(S.token, { searchProvider: 'ai' }); } catch (x) { if (isSessionErr(x)) return sessionLost(); return toast(x.message, 6000); }
+        try { const nc = await api.api_adminConfig(S.token, { searchProvider: 'ai' }); if (!mine()) return; ADM.cfg = nc; } catch (x) { if (stop(x)) return; return toast(x.message, 6000); }
         $('#srcTabs', body).outerHTML = tabsHtml(); showNoProv(false); info(); toast('AI web search selected'); if (srcSearchReady(ADM.cfg.search)) go();
       }
       else if (g('#sConn')) { st.tab = 'conn'; $('#srcTabs', body).outerHTML = tabsHtml(); draw(); }
@@ -3893,29 +4051,30 @@ async function renderSourcing(body, live = () => true) {
       else if ((el = g('[data-bl]'))) {
         const r = st.results[+el.dataset.bl]; if (!r) return;
         if (!await confirmBox('Do not contact ' + r.name + '?', '<p style="margin:0">This person will no longer appear in searches, the directory or the pipeline, and cannot be messaged or scheduled. You can undo it in “Do not contact”.</p>', 'Add to the list', 'danger')) return;
-        try { const vals = [r.url, r.email].filter(Boolean); await api.api_adminBlacklistAdd(S.token, vals.map(v => ({ value: v, label: r.name, reason: 'Added from search' })).concat(r.url ? [] : [{ value: r.name, label: r.name, reason: 'Added from search' }])); st.results = st.results.filter(x => x !== r); if (st.sel) st.sel.delete(r); drawRes(); toast('Added to the do-not-contact list'); } catch (x) { if (isSessionErr(x)) return sessionLost(); toast(x.message, 6000); }
+        try { const vals = [r.url, r.email].filter(Boolean), o = srcBlResult(await api.api_adminBlacklistAdd(S.token, vals.map(v => ({ value: v, label: r.name, reason: 'Added from search' })).concat(r.url ? [] : [{ value: r.name, label: r.name, reason: 'Added from search' }]))), bad = srcBlRefused(o); if (!mine()) return; if (bad) return toast(bad, 6000); st.results = st.results.filter(x => x !== r); if (st.sel) st.sel.delete(r); drawRes(); toast('Added to the do-not-contact list' + srcBlNote(o)); } catch (x) { if (stop(x)) return; toast(x.message, 6000); }
       }
       else if ((el = g('[data-m]'))) {
         const r = st.results[+el.dataset.m]; let saved = null;
         if (r.email && r.url) {   // a contact with an email can be emailed: it is saved to the pipeline first so the address is on file
-          try { const sa = srcSaveArea(st); await api.api_adminProspectsAdd(S.token, [srcPayload(r, sa.area, sa.also)]); st.saved[r.url] = true; saved = (await api.api_adminProspects(S.token)).find(x => x.url === r.url) || null; } catch (x) { if (isSessionErr(x)) return sessionLost(); }
+          try { const sa = srcSaveArea(st); await api.api_adminProspectsAdd(S.token, [srcPayload(r, sa.area, sa.also)]); st.saved[r.url] = true; saved = (await api.api_adminProspects(S.token)).find(x => x.url === r.url) || null; } catch (x) { if (stop(x)) return; }
         }
-        const how = await srcContact(r, st, saved);
+        const how = await srcContact(r, st, saved); if (!mine()) return;
         if (how === 'copied' || how === 'open') { try { const sa = srcSaveArea(st), add = await api.api_adminProspectsAdd(S.token, [srcPayload(r, sa.area, sa.also)]); st.saved[r.url] = true; const list = await api.api_adminProspects(S.token); const p = list.find(x => x.url === r.url); if (p && how === 'copied') await api.api_adminProspectUpdate(S.token, p.id, { status: 'contacted' }); drawRes(); } catch (x) { /* saving is optional here */ } }
       }
     };
     /* the filters sit above the list: after a search the results are scrolled into view when they start below the fold and the count gets the focus, so nobody has to scroll past the filters to find the candidates */
     const reveal = () => { try { const rs = $s('sRes'); if (rs && rs.scrollIntoView && rs.getBoundingClientRect && rs.getBoundingClientRect().top > window.innerHeight * 0.7) rs.scrollIntoView({ block: 'start' }); const c = $s('sResCount'); if (c && c.focus) c.focus({ preventScroll: true }); } catch (e) { /* only a convenience */ } };
-    st.ui = { $s: $s, drawRes: drawRes, info: info, showNoProv: showNoProv, reveal: reveal, alive: () => box.isConnected };   // what go() draws into when it ends
+    st.ui = { $s: $s, drawRes: drawRes, drawFoot: drawFoot, info: info, showNoProv: showNoProv, reveal: reveal, alive: () => box.isConnected };   // what go() draws into when it ends
     const prevKey = box.onkeydown;   // the place type-ahead handler set above: keep it next to the source-chip keys
     box.onkeydown = e => { if (prevKey) prevKey(e); const s = e.target.closest && e.target.closest('[data-s]'); if (s && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); s.click(); } };
     sync();
+    if (cfgFresh) cfgFresh = false; else if (!(cfgAge() < SRC_CFG_TTL)) cfgSync();   // the settings were read just now (first drawing of this page): nothing to refresh; a later opening of the tab reads them again when the last read is older than 60 seconds
   }
 
   /* ───────────── pipeline ───────────── */
   async function tabPipeline() {
     box.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
-    let L; try { L = await api.api_adminProspects(S.token); } catch (e) { if (isSessionErr(e)) return sessionLost(); if (live() && st.tab === 'pipeline') box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
+    let L; try { L = await api.api_adminProspects(S.token); } catch (e) { if (stop(e)) return; if (live() && st.tab === 'pipeline') box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
     if (!live() || st.tab !== 'pipeline') return;
     if (!st.psel) st.psel = new Set(); st.psel = new Set(Array.from(st.psel).filter(id => L.some(x => x.id === id)));   // ticked rows (kept while filtering or sorting)
     const cnt = k => L.filter(x => x.status === k).length;
@@ -3946,7 +4105,7 @@ async function renderSourcing(body, live = () => true) {
         return;
       }
       const r = L.find(x => x.id === tr.dataset.id); if (!r) return;
-      if (b.dataset.a === 'msg') { const how = await srcContact(r, st, r); if (how === 'copied' && r.status === 'new') { try { await api.api_adminProspectUpdate(S.token, r.id, { status: 'contacted' }); r.status = 'contacted'; draw2(); } catch (x) {} } if (how === 'sent') { r.status = r.status === 'new' ? 'contacted' : r.status; draw2(); } }
+      if (b.dataset.a === 'msg') { const how = await srcContact(r, st, r); if (how === 'copied' && r.status === 'new') { try { await api.api_adminProspectUpdate(S.token, r.id, { status: 'contacted' }); if (!mine()) return; r.status = 'contacted'; draw2(); } catch (x) {} } if (how === 'sent') { r.status = r.status === 'new' ? 'contacted' : r.status; draw2(); } }
       else if (b.dataset.a === 'file') { if (!r.email) return toast('Add the email address first.'); openDetail('', null, r.email); }
       else if (b.dataset.a === 'sch') {
         if (!r.email) return toast('Add the email address first.');
@@ -3955,14 +4114,14 @@ async function renderSourcing(body, live = () => true) {
         const recSel = $('#srRec'); let rec = recSel ? recSel.value : undefined; if (recSel) recSel.onchange = () => { rec = recSel.value; };
         const choice = await pr;
         if (!choice) return;
-        try { const req = { name: r.name, email: r.email, prospectId: r.id, send: choice === 'send' }; if (rec !== undefined) req.recruiter = rec; const res = await api.api_adminBookingCreate(S.token, req); if (choice === 'copy') await srcCopy(res.url, 'Link copied'); else { toast('Link emailed'); if (r.status === 'new') { await api.api_adminProspectUpdate(S.token, r.id, { status: 'contacted' }); r.status = 'contacted'; draw2(); } } } catch (x) { if (isSessionErr(x)) return sessionLost(); toast(x.message, 6000); }
+        try { const req = { name: r.name, email: r.email, prospectId: r.id, send: choice === 'send' }; if (rec !== undefined) req.recruiter = rec; const res = await api.api_adminBookingCreate(S.token, req); if (!mine()) return; if (choice === 'copy') await srcCopy(res.url, 'Link copied'); else { toast('Link emailed'); if (r.status === 'new') { await api.api_adminProspectUpdate(S.token, r.id, { status: 'contacted' }); if (!mine()) return; r.status = 'contacted'; draw2(); } } } catch (x) { if (stop(x)) return; toast(x.message, 6000); }
       }
       else if (b.dataset.a === 'bl') {
         if (!await confirmBox('Do not contact ' + r.name + '?', '<p style="margin:0">They disappear from searches, the directory and this pipeline, and cannot be messaged or scheduled. You can undo it in “Do not contact”.</p>', 'Add to the list', 'danger')) return;
-        try { await api.api_adminBlacklistAdd(S.token, [r.url, r.email].filter(Boolean).map(v => ({ value: v, label: r.name, reason: 'Added from pipeline' }))); L.splice(L.indexOf(r), 1); draw2(); toast('Added to the do-not-contact list'); } catch (x) { if (isSessionErr(x)) return sessionLost(); toast(x.message, 6000); }
+        try { const o = srcBlResult(await api.api_adminBlacklistAdd(S.token, [r.url, r.email].filter(Boolean).map(v => ({ value: v, label: r.name, reason: 'Added from pipeline' })))), bad = srcBlRefused(o); if (!mine()) return; if (bad) return toast(bad, 6000); L.splice(L.indexOf(r), 1); draw2(); toast('Added to the do-not-contact list' + srcBlNote(o)); } catch (x) { if (stop(x)) return; toast(x.message, 6000); }
       }
       else if (b.dataset.a === 'inv') { const a = SRC.areas.find(x => x.key === r.area), valid = new Set(mods.map(m => m.key)); ADM.presetSpec = a ? a.md.filter(m => valid.has(m.module)).map(m => m.module + ':' + m.level).join(',') : ''; ADM.prefill = { name: r.name, email: r.email }; ADM.tab = 'new'; renderAdmin(); }
-      else if (b.dataset.a === 'del') { if (!await confirmBox('Delete this prospect?', '<p style="margin:0"><b>' + esc(r.name) + '</b> is removed from the pipeline.</p>', 'Delete', 'danger')) return; try { await api.api_adminProspectsDelete(S.token, [r.id]); L.splice(L.indexOf(r), 1); draw2(); } catch (x) { toast(x.message); } }
+      else if (b.dataset.a === 'del') { if (!await confirmBox('Delete this prospect?', '<p style="margin:0"><b>' + esc(r.name) + '</b> is removed from the pipeline.</p>', 'Delete', 'danger')) return; try { await api.api_adminProspectsDelete(S.token, [r.id]); if (!mine()) return; L.splice(L.indexOf(r), 1); draw2(); } catch (x) { if (stop(x)) return; toast(x.message); } }
     };
     box.onchange = async e => {
       const t = e.target;
@@ -3971,7 +4130,7 @@ async function renderSourcing(body, live = () => true) {
       if (t.matches && t.matches('[data-psel]')) { const row = t.closest('tr[data-id]'); if (row) { if (t.checked) st.psel.add(row.dataset.id); else st.psel.delete(row.dataset.id); } syncPAll(); drawBulk(); return; }
       const f = t.dataset && t.dataset.f, tr = t.closest && t.closest('tr[data-id]'); if (!f || !tr) return;
       const r = L.find(x => x.id === tr.dataset.id); if (!r) return;
-      try { await api.api_adminProspectUpdate(S.token, r.id, { [f]: t.value }); r[f] = t.value.trim(); const cell = t.closest('td'); if (cell) cell.setAttribute('data-sv', f === 'status' ? Object.keys(SRC_STATUS).indexOf(r.status) : r[f]); toast('Saved', 1200); } catch (x) { toast(x.message, 5000); t.value = r[f]; }
+      try { await api.api_adminProspectUpdate(S.token, r.id, { [f]: t.value }); if (!mine()) return; r[f] = t.value.trim(); const cell = t.closest('td'); if (cell) cell.setAttribute('data-sv', f === 'status' ? Object.keys(SRC_STATUS).indexOf(r.status) : r[f]); toast('Saved', 1200); } catch (x) { if (stop(x)) return; toast(x.message, 5000); t.value = r[f]; }
     };
     box.oninput = e => { if (e.target.id === 'pq') { st.q = e.target.value; draw2(); } };
     function csv() {
@@ -4001,7 +4160,7 @@ async function renderSourcing(body, live = () => true) {
   /* ───────────── internal directory (contacts imported from an Excel file, kept private in the backend sheet) ───────────── */
   async function tabDirectory() {
     box.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
-    try { ADM.dirStats = await api.api_adminDirectoryStats(S.token); } catch (e) { if (isSessionErr(e)) return sessionLost(); if (live() && st.tab === 'directory') box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
+    try { ADM.dirStats = await api.api_adminDirectoryStats(S.token); } catch (e) { if (stop(e)) return; if (live() && st.tab === 'directory') box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
     if (!live() || st.tab !== 'directory') return;
     const D = ADM.dirStats, f = st.dir || (st.dir = { port: '', type: '', q: '', onlyEmail: false }); let rows = [];
     box.innerHTML = '<div class="card"><div class="toolbar" style="margin:0"><h3>Internal directory</h3><span class="sp"></span><button class="btn primary" id="dImp">⤒ Import / update from Excel</button></div>' +
@@ -4032,12 +4191,12 @@ async function renderSourcing(body, live = () => true) {
         const all = await Promise.all(words.map(w => ask(w, 300))), known = all.filter(x => x.total > 0).sort((a, b) => a.total - b.total);
         if (known.length) best = known[0]; else { best = await ask('', 300); partial = true; }
       }
-      if (my !== loadN) return;
+      if (my !== loadN || !mine()) return;
       rows = toks.length > 1 || partial ? best.results.filter(x => srtMatch(f.q, [x.type, x.org, x.person, x.role, x.address, x.email, x.phone, x.port])) : best.results;
       draw2();
       const n = $('#dN', box), cut = best.total > best.results.length;
       if (n) n.textContent = !toks.length || (words.length < 2 && !partial && !cut) ? rows.length + ' of ' + best.total
-        : cut ? rows.length + ' shown (searched the first ' + best.results.length + ' of ' + best.total + ' contacts: add a word to narrow it)' : rows.length + ' shown'; } catch (e) { if (isSessionErr(e)) return sessionLost(); toast(e.message); } };
+        : cut ? rows.length + ' shown (searched the first ' + best.results.length + ' of ' + best.total + ' contacts: add a word to narrow it)' : rows.length + ' shown'; } catch (e) { if (stop(e)) return; toast(e.message); } };
     const toPayload = r => srcPayload(srcFromDir(Object.assign({ score: 0 }, r)), st.area);
     box.oninput = e => { if (e.target.id === 'dQ') { f.q = e.target.value; clearTimeout(t); t = setTimeout(load, 350); } };
     box.onchange = e => { if (e.target.id === 'dP') { f.port = e.target.value; load(); } else if (e.target.id === 'dE') { f.onlyEmail = e.target.checked; load(); } };
@@ -4045,9 +4204,9 @@ async function renderSourcing(body, live = () => true) {
       const s = e.target.closest('[data-ds]'), b = e.target.closest('[data-db]');
       if (e.target.closest('#dImp')) importDirectory();
       else if (e.target.closest('#dXlsx')) { if (!rows.length) return toast('Nothing to export.'); srcSaveXlsx('directory contacts', [srcDirectorySheet(rows)]); }
-      else if (s) { const r = rows[+s.dataset.ds]; const p = toPayload(r); if (!p.url && !p.email) return toast('This contact has no web page or email to save.'); try { const a = await api.api_adminProspectsAdd(S.token, [p]); toast(a.added ? 'Saved to the pipeline' : 'Already in the pipeline'); } catch (x) { toast(x.message, 6000); } }
-      else if (e.target.closest('#dSave')) { const ps = rows.map(toPayload).filter(p => p.url || p.email); if (!ps.length) return toast('Nothing to save.'); try { const a = await api.api_adminProspectsAdd(S.token, ps.slice(0, 100)); toast('Saved ' + a.added + (a.skipped ? ' (' + a.skipped + ' skipped)' : '') + (ps.length > 100 ? ' — the first 100 only' : '')); } catch (x) { toast(x.message, 6000); } }
-      else if (b) { const r = rows[+b.dataset.db]; if (!await confirmBox('Do not contact ' + (r.person || r.org) + '?', '<p style="margin:0">They disappear from the directory and searches. You can undo it in “Do not contact”.</p>', 'Add to the list', 'danger')) return; try { await api.api_adminBlacklistAdd(S.token, [r.email, r.web || r.linkedin || r.source_url].filter(Boolean).map(v => ({ value: v, label: r.person || r.org, reason: 'Added from directory' })).concat([{ value: r.person || r.org, label: r.person || r.org, reason: 'Added from directory' }])); toast('Added to the do-not-contact list'); load(); } catch (x) { toast(x.message, 6000); } }
+      else if (s) { const r = rows[+s.dataset.ds]; const p = toPayload(r); if (!p.url && !p.email) return toast('This contact has no web page or email to save.'); try { const a = await api.api_adminProspectsAdd(S.token, [p]); if (!mine()) return; toast(a.added ? 'Saved to the pipeline' : 'Already in the pipeline'); } catch (x) { if (stop(x)) return; toast(x.message, 6000); } }
+      else if (e.target.closest('#dSave')) { const ps = rows.map(toPayload).filter(p => p.url || p.email); if (!ps.length) return toast('Nothing to save.'); try { const a = await api.api_adminProspectsAdd(S.token, ps.slice(0, 100)); if (!mine()) return; toast('Saved ' + a.added + (a.skipped ? ' (' + a.skipped + ' skipped)' : '') + (ps.length > 100 ? ' — the first 100 only' : '')); } catch (x) { if (stop(x)) return; toast(x.message, 6000); } }
+      else if (b) { const r = rows[+b.dataset.db]; if (!await confirmBox('Do not contact ' + (r.person || r.org) + '?', '<p style="margin:0">They disappear from the directory and searches. You can undo it in “Do not contact”.</p>', 'Add to the list', 'danger')) return; try { await api.api_adminBlacklistAdd(S.token, [r.email, r.web || r.linkedin || r.source_url].filter(Boolean).map(v => ({ value: v, label: r.person || r.org, reason: 'Added from directory' })).concat([{ value: r.person || r.org, label: r.person || r.org, reason: 'Added from directory' }])); if (!mine()) return; toast('Added to the do-not-contact list'); load(); } catch (x) { if (stop(x)) return; toast(x.message, 6000); } }
     };
     async function importDirectory() {
       const pr = modal('<h3>Import the directory from Excel</h3><p class="muted" style="margin:0 0 6px">Choose the .xlsx file. It is read in your browser and sent to the private sheet in batches. Existing contacts are updated, new ones added.</p><label for="iF">Excel file</label><input id="iF" type="file" accept=".xlsx" style="width:auto"><label for="iS">Sheet</label><input id="iS" type="text" value="Directorio_Contactos"><label for="iP">Port or city of this file</label><input id="iP" type="text" placeholder="e.g. Cartagena">',
@@ -4064,9 +4223,9 @@ async function renderSourcing(body, live = () => true) {
         if (!cols.includes('org') && !cols.includes('person')) throw new Error('That sheet does not look like the contact directory (no organization or contact column).');
         const data = grid.slice(1).map(r => { const o = {}; cols.forEach((k, i) => { if (k) o[k] = r[i] === undefined ? '' : String(r[i]); }); return o; }).filter(o => o.org || o.person);
         let added = 0, updated = 0, skipped = 0;
-        for (let i = 0; i < data.length; i += 250) { bo.set('Importing ' + Math.min(i + 250, data.length) + ' of ' + data.length + '…'); const r = await api.api_adminDirectoryImport(S.token, port.trim(), data.slice(i, i + 250)); added += r.added; updated += r.updated; skipped += r.skipped; }
+        for (let i = 0; i < data.length; i += 250) { bo.set('Importing ' + Math.min(i + 250, data.length) + ' of ' + data.length + '…'); const r = await api.api_adminDirectoryImport(S.token, port.trim(), data.slice(i, i + 250)); if (!mine()) { bo.close(); return; } added += r.added; updated += r.updated; skipped += r.skipped; }
         bo.close(); toast('Directory updated: ' + added + ' new, ' + updated + ' updated' + (skipped ? ', ' + skipped + ' skipped' : ''), 7000); tabDirectory();
-      } catch (e) { bo.close(); if (isSessionErr(e)) return sessionLost(); await modal('<h3>Could not import</h3><p>' + esc(e.message) + '</p>', [{ label: 'Close', value: true, kind: 'primary' }]); }
+      } catch (e) { bo.close(); if (stop(e)) return; await modal('<h3>Could not import</h3><p>' + esc(e.message) + '</p>', [{ label: 'Close', value: true, kind: 'primary' }]); }
     }
     if (D.length) load();
   }
@@ -4074,20 +4233,35 @@ async function renderSourcing(body, live = () => true) {
   /* ───────────── do-not-contact list ───────────── */
   async function tabBlacklist() {
     box.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
-    let L; try { L = await api.api_adminBlacklist(S.token); } catch (e) { if (isSessionErr(e)) return sessionLost(); if (live() && st.tab === 'blacklist') box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
+    let L; try { L = await api.api_adminBlacklist(S.token); } catch (e) { if (stop(e)) return; if (live() && st.tab === 'blacklist') box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
     if (!live() || st.tab !== 'blacklist') return;
     const draw2 = () => { const R = L.filter(x => srtMatch(srtQ('blacklist'), [x.label, x.value, x.kind, x.reason])); const bn = $('#bN', box); if (bn) bn.textContent = R.length === L.length ? L.length + ' on the list' : R.length + ' of ' + L.length; $('#bT', box).innerHTML = R.length ? '<div class="tbl-wrap"><table class="list"><thead><tr><th>Person</th><th>Matches</th><th>Reason</th><th></th></tr></thead><tbody>' + R.map(x => '<tr data-id="' + esc(x.id) + '"><td data-sv="' + esc(x.label || x.value) + '"><b>' + esc(x.label || x.value) + '</b></td><td data-sv="' + esc(x.kind + ' ' + x.value) + '"><span class="chip">' + esc(x.kind) + '</span> <span class="hint">' + esc(x.value.slice(0, 60)) + '</span></td><td class="hint" style="white-space:normal">' + esc(x.reason) + '</td><td><button class="btn sm" data-r="1">Remove</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="card empty">' + (L.length ? 'Nobody matches your search.' : 'Nobody is on the list.') + '</div>'; srtTable($('#bT', box), 'blacklist', ['text', 'text', 'text', null]); };
     box.innerHTML = '<div class="card"><h3>Do not contact</h3><p class="hint" style="margin:4px 0 0">People on this list never appear in profile searches, the directory or the pipeline, and cannot be messaged or scheduled. Add an email, a profile link or a full name.</p>' +
-      '<div class="src-row" style="margin-top:6px"><div><label for="bV">Email, profile link or full name</label><input id="bV" type="text"></div><div><label for="bR">Reason (optional)</label><input id="bR" type="text" maxlength="300"></div></div><div id="bE" class="err hidden"></div><button class="btn primary" id="bAdd" style="margin-top:12px">Add to the list</button></div><div class="toolbar" style="margin:14px 0 0">' + srtSearchHtml('blacklist', 'Search name, email or link…', 'Search the do-not-contact list', 'bQ') + '<span class="sp"></span><span class="hint" id="bN"></span></div><div id="bT" style="margin-top:10px"></div>';
+      '<div class="src-row" style="margin-top:6px"><div><label for="bV">Email, profile link or full name (one per line)</label><textarea id="bV" rows="3" spellcheck="false" aria-describedby="bHint"></textarea><p class="hint" id="bHint" style="margin:4px 0 0">Paste an e-mail, a full profile link (https://...) or a name.</p></div><div><label for="bR">Reason (optional)</label><input id="bR" type="text" maxlength="300"></div></div><div id="bE" class="err hidden" role="alert"></div><button class="btn primary" id="bAdd" style="margin-top:12px">Add to the list</button></div><div class="toolbar" style="margin:14px 0 0">' + srtSearchHtml('blacklist', 'Search name, email or link…', 'Search the do-not-contact list', 'bQ') + '<span class="sp"></span><span class="hint" id="bN"></span></div><div id="bT" style="margin-top:10px"></div>';
     draw2();
     box.oninput = e => { if (e.target.id === 'bQ') { srtQ('blacklist', e.target.value); draw2(); } };
     box.onclick = async e => {
       if (e.target.closest('#bAdd')) {
-        const v = $('#bV', box).value.trim(), err = $('#bE', box); err.classList.add('hidden'); if (!v) return;
-        try { const r = await api.api_adminBlacklistAdd(S.token, [{ value: v, label: v, reason: $('#bR', box).value }]); if (!r.added) throw new Error('That entry is not valid or is already on the list.'); L = await api.api_adminBlacklist(S.token); $('#bV', box).value = ''; $('#bR', box).value = ''; draw2(); toast('Added'); }
-        catch (x) { if (isSessionErr(x)) return sessionLost(); err.textContent = x.message; err.classList.remove('hidden'); }
+        const addB = $('#bAdd', box), vB = $('#bV', box), rB = $('#bR', box); if (addB.disabled) return;   // one run at a time: a second click while the first still sends would send the same lines again
+        const lines = srcBlLines(vB.value), err = $('#bE', box), why = rB.value; err.classList.add('hidden'); if (!lines.length) return;
+        addB.disabled = true; vB.disabled = true; rB.disabled = true;   // busy until the last call has answered
+        const o = { added: 0, rejected: [], known: true }; let sent = 0, failed = null, stale = false;   // 50 entries per call (the server takes no more: the rest would come back rejected); sent = the lines whose call answered
+        for (let i = 0; i < lines.length; i += 50) {
+          try { const p = srcBlResult(await api.api_adminBlacklistAdd(S.token, lines.slice(i, i + 50).map(v => ({ value: v, label: v, reason: why })))); if (!mine()) return; o.added += p.added; o.rejected = o.rejected.concat(p.rejected); o.known = o.known && p.known; sent = Math.min(i + 50, lines.length); }
+          catch (x) { failed = x; break; }   // the calls before this one were stored: they are counted and taken out of the box below
+        }
+        if (!mine()) return;   // the person left while the calls ran: nothing else is sent, read, drawn or said
+        if (failed && isSessionErr(failed)) return sessionLost();
+        if (o.added) { try { L = await api.api_adminBlacklist(S.token); } catch (x) { if (stop(x)) return; stale = true; } }   // the header and the table follow the server (a failed read keeps the table as it was)
+        if (!mine()) return;   // ... or while the list was read again
+        if (!addB.isConnected) { if (o.added) toast('Added ' + o.added); return; }   // another tab of the page was opened meanwhile
+        addB.disabled = false; vB.disabled = false; rB.disabled = false;
+        const keep = srcBlKeep(lines.slice(0, sent), o).concat(lines.slice(sent)), msg = srcBlErrorHtml(o, sent) + (failed ? srcBlStopHtml(o.added, lines.length, sent, failed.message) : '') + (stale ? srcBlStaleHtml() : '');   // what was NOT added stays in the box so it can be fixed (and the lines no call has carried yet); only what was added leaves it
+        vB.value = keep.join('\n'); if (!keep.length) rB.value = '';
+        if (msg) { err.innerHTML = msg; err.classList.remove('hidden'); }
+        if (o.added) { if (stale) { const bn = $('#bN', box); if (bn) bn.textContent = (L.length + o.added) + ' on the list'; } else draw2(); toast('Added ' + o.added); }
       } else if (e.target.closest('[data-r]')) {
-        const tr = e.target.closest('tr[data-id]'); try { await api.api_adminBlacklistRemove(S.token, [tr.dataset.id]); L = L.filter(x => x.id !== tr.dataset.id); draw2(); toast('Removed'); } catch (x) { toast(x.message); }
+        const tr = e.target.closest('tr[data-id]'); try { await api.api_adminBlacklistRemove(S.token, [tr.dataset.id]); if (!mine()) return; L = L.filter(x => x.id !== tr.dataset.id); draw2(); toast('Removed'); } catch (x) { if (stop(x)) return; toast(x.message); }
       }
     };
   }
@@ -4095,11 +4269,11 @@ async function renderSourcing(body, live = () => true) {
   /* ───────────── connections: each source is a connector with a status, like the connectors of Claude ───────────── */
   async function tabConn() {
     box.innerHTML = '<p class="muted"><span class="spin"></span> Checking connections…</p>';
-    let C; try { C = await api.api_adminConnections(S.token); } catch (e) { if (isSessionErr(e)) return sessionLost(); if (live() && st.tab === 'conn') box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
+    let C; try { C = await api.api_adminConnections(S.token); } catch (e) { if (stop(e)) return; if (live() && st.tab === 'conn') box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
     if (!live() || st.tab !== 'conn') return;
-    let mcfg = null; try { mcfg = await api.api_adminMeetConfig(S.token); } catch (e) { if (isSessionErr(e)) return sessionLost(); mcfg = null; }   /* is this user set up for meetings? (saving only a link would otherwise mark them Ready) */
+    let mcfg = null; try { mcfg = await api.api_adminMeetConfig(S.token); } catch (e) { if (stop(e)) return; mcfg = null; }   /* is this user set up for meetings? (saving only a link would otherwise mark them Ready) */
     if (!live() || st.tab !== 'conn') return;
-    let oset = null; try { oset = await api.api_adminOutreachSettings(S.token); } catch (e) { if (isSessionErr(e)) return sessionLost(); oset = null; }   /* an older backend has no Outreach: the card then shows nothing extra */
+    let oset = null; try { oset = await api.api_adminOutreachSettings(S.token); } catch (e) { if (stop(e)) return; oset = null; }   /* an older backend has no Outreach: the card then shows nothing extra */
     if (!live() || st.tab !== 'conn') return;
     const linkLocked = !!mcfg && mcfg.configured === false;
     const outMail = oset ? '<p class="hint" style="margin:8px 0 0">Outreach emails sent today by you: <b>' + (Number(oset.emailsToday) || 0) + ' / ' + (Number(oset.emailCap) || 30) + '</b> (your daily cap). Email steps of your sequences go out automatically between ' + esc(oset.hoursStart || '08:00') + ' and ' + esc(oset.hoursEnd || '18:00') + ', within that cap. <button class="btn sm" id="cOu" style="margin-left:4px">Outreach settings</button></p>' : '';
@@ -4115,7 +4289,7 @@ async function renderSourcing(body, live = () => true) {
       '<div class="card"><h3>My meeting link (Teams / Meet) ' + chip(!!C.meetLink, 'Set', 'Optional') + '</h3><label for="cML" style="margin-top:8px">Link included in the meetings booked with you</label><input id="cML" type="text" placeholder="https://teams.microsoft.com/…" value="' + esc(C.meetLink || '') + '"' + (linkLocked ? ' disabled' : '') + '>' + (linkLocked ? '<div class="note" style="margin-top:10px">You are not set up for meetings yet. Choose your hours and calendar in <b>Set my availability</b> first (your meeting link is there too); saving only a link here would not make you available.</div>' : '') + '<div class="kv" style="margin-top:12px"><button class="btn" id="cMLs"' + (linkLocked ? ' disabled' : '') + '>Save link</button></div></div>' +
       '<div class="card"><h3>LinkedIn Recruiter ' + chip(false, '', 'Not available') + '</h3><p class="hint" style="margin:6px 0 0">There is no field for LinkedIn credentials on purpose: LinkedIn only gives API access to approved partners, and it does not allow bots that search, scrape or message. Use <b>Open ↗</b> on a profile and write from your own LinkedIn account, or copy the Boolean string into Recruiter.</p></div></div>';
     const val = id => { const el = $('#' + id, box); return el ? el.value.trim() : ''; };   // the token fields exist only for Brave / Google
-    box.onchange = e => { if (e.target.id === 'cProv') { $('#cFields', box).innerHTML = srcConnFieldsHtml(e.target.value, c, admin); $('#cErr', box).classList.add('hidden'); } };
+    box.onchange = e => { if (e.target.id === 'cProv') { $('#cFields', box).innerHTML = srcConnFieldsHtml(e.target.value, c, admin); $('#cErr', box).classList.add('hidden'); $('#cSave', box).textContent = srcTestLabel(e.target.value, admin); } };
     box.onclick = async e => {
       const err = $('#cErr', box);
       if (e.target.closest('#cSave')) {
@@ -4123,38 +4297,38 @@ async function renderSourcing(body, live = () => true) {
         try {
           let p = sel;
           if (!admin) {   // HR cannot change the provider or the keys: the connection that is really in use is tested (never "the AI was tested" when it was another provider)
-            ADM.cfg.search = (await api.api_adminConnections(S.token)).search || {}; p = srcAiProvOf(ADM.cfg.search);
+            const hs = (await api.api_adminConnections(S.token)).search || {}; if (!mine()) return; ADM.cfg.search = hs; p = srcAiProvOf(ADM.cfg.search);
             if (!srcSearchReady(ADM.cfg.search)) throw new Error(srcNotReadyMsg(ADM.cfg.search, false));
           } else if (p === 'ai') {   // no token to type: the Claude / Gemini key of Settings is used. Only an admin can change the provider and the daily limit.
             const patch = { searchProvider: 'ai' };
             const cap = val('cCap'); if (!srcCapOk(cap)) throw new Error('The daily limit must be a whole number from ' + SRC_AI_CAP_MIN + ' to ' + SRC_AI_CAP_MAX + '.'); patch.aiSearchCap = Number(cap);
             const engEl = $('#cEng', box), engSaved = c.aiSearchEngineSaved === undefined ? srcEngineCur(c, '') : (c.aiSearchEngineSaved || '');   // the select exists when a key of each engine is saved
             const engChanged = !!engEl && engEl.value !== engSaved; if (engChanged) patch.aiSearchEngine = engEl.value;   // only a CHANGE is sent: saving the daily limit alone never pins the engine ('' = follow the AI provider of Settings)
-            ADM.cfg = await api.api_adminConfig(S.token, patch); if (engChanged) st.engine = engEl.value;
+            const nc = await api.api_adminConfig(S.token, patch); if (!mine()) return; ADM.cfg = nc; if (engChanged) st.engine = engEl.value;
             if (!srcSearchReady(ADM.cfg.search)) throw new Error(srcNotReadyMsg(ADM.cfg.search, true));
           } else {
             // the provider is switched ONLY when its key is typed or already saved: choosing Brave / Google with an empty token must not leave a provider with no key behind
             const gk = val('cGK'), gx = val('cGX'), bk = val('cBK');
             const have = p === 'google' ? (gk || c.googleSearchConfigured) && (gx || c.googleSearchConfigured) : (bk || c.braveConfigured);
             if (!have) throw new Error(p === 'google' ? 'Enter the API key and the search engine ID.' : 'Enter the Brave token.');
-            ADM.cfg = await api.api_adminConfig(S.token, { searchProvider: p, googleKey: gk || null, googleCx: gx || null, braveKey: bk || null });
+            const nc = await api.api_adminConfig(S.token, { searchProvider: p, googleKey: gk || null, googleCx: gx || null, braveKey: bk || null }); if (!mine()) return; ADM.cfg = nc;
             if (!ADM.cfg.search.searchConfigured) throw new Error(p === 'google' ? 'Enter the API key and the search engine ID.' : 'Enter the Brave token.');
           }
-          const t = await api.api_adminSearchTest(S.token); toast((srcAiProvOf(ADM.cfg.search) === 'ai' ? 'Ready ✓ (AI web search returned ' : 'Connected ✓ (') + t.sample + ' test results)', 5000);
+          const t = await api.api_adminSearchTest(S.token); if (!mine()) return; if (srcQuotaApply(ADM.cfg.search, t)) { ADM.cfgAt = 0; cfgFresh = false; } toast((srcAiProvOf(ADM.cfg.search) === 'ai' ? 'Ready ✓ (AI web search returned ' : 'Connected ✓ (') + t.sample + ' test results)', 5000);
           st.tab = 'search'; $('#srcTabs', body).outerHTML = tabsHtml(); draw();
-        } catch (x) { if (isSessionErr(x)) return sessionLost(); err.textContent = x.message; err.classList.remove('hidden'); btn.disabled = false; $('#srcTabs', body).outerHTML = tabsHtml(); }
+        } catch (x) { if (stop(x)) return; err.textContent = x.message; err.classList.remove('hidden'); btn.disabled = false; $('#srcTabs', body).outerHTML = tabsHtml(); }
       } else if (e.target.closest('#cClear')) {
         if (!await confirmBox('Remove the search keys?', '<p style="margin:0">Profile search stops working until you connect again.</p>', 'Remove', 'danger')) return;
-        try { ADM.cfg = await api.api_adminConfig(S.token, Object.assign({ googleSearchClear: true, braveClear: true }, c.aiSearchAvailable ? { searchProvider: 'ai' } : {})); toast('Keys removed'); $('#srcTabs', body).outerHTML = tabsHtml(); tabConn(); } catch (x) { toast(x.message); }
+        try { const nc = await api.api_adminConfig(S.token, Object.assign({ googleSearchClear: true, braveClear: true }, c.aiSearchAvailable ? { searchProvider: 'ai' } : {})); if (!mine()) return; ADM.cfg = nc; toast('Keys removed'); $('#srcTabs', body).outerHTML = tabsHtml(); tabConn(); } catch (x) { if (stop(x)) return; toast(x.message); }
       } else if (e.target.closest('#cBlkClear')) {
-        try { ADM.cfg = await api.api_adminConfig(S.token, { aiBlockedClear: true }); toast('Forgotten: Claude will try those sites again'); tabConn(); } catch (x) { if (isSessionErr(x)) return sessionLost(); toast(x.message, 6000); }
+        try { const nc = await api.api_adminConfig(S.token, { aiBlockedClear: true }); if (!mine()) return; ADM.cfg = nc; toast('Forgotten: Claude will try those sites again'); tabConn(); } catch (x) { if (stop(x)) return; toast(x.message, 6000); }
       } else if (e.target.closest('#cSet')) { ADM.tab = 'settings'; renderAdmin(); }
       else if (await mtCopyClick(e)) return;
       else if (e.target.closest('#cCheck')) { const btn = $('#cCheck', box); btn.disabled = true; try { await mtCalCheck($('#cCalOut', box), '', C.ownerEmail); } finally { btn.disabled = false; } }
       else if (e.target.closest('#cOu')) ouGo('settings');
       else if (e.target.closest('#cRe')) tabConn();
       else if (e.target.closest('#cMeet')) { ADM.tab = 'meetings'; renderAdmin(); }
-      else if (e.target.closest('#cMLs')) { if (linkLocked) return; try { await api.api_adminMeetConfig(S.token, { link: $('#cML', box).value.trim() }); toast('Meeting link saved'); } catch (x) { toast(x.message, 6000); } }
+      else if (e.target.closest('#cMLs')) { if (linkLocked) return; try { await api.api_adminMeetConfig(S.token, { link: $('#cML', box).value.trim() }); if (!mine()) return; toast('Meeting link saved'); } catch (x) { if (stop(x)) return; toast(x.message, 6000); } }
     };
   }
   draw();
@@ -4188,8 +4362,8 @@ const mtFirst = n => String(n || '').trim().split(/\s+/)[0] || '';
 /* ---------- shared by Meetings, the Pipeline "Schedule" window, the candidate file and Connections ---------- */
 /** Team availability (who has a calendar set up). Cached for a minute; null when the server does not know the call yet (old backend). */
 async function mtTeam(force) {
-  const c = ADM.mtTeam; if (!force && c && Date.now() - c.t < 60000) return c.v;
-  try { const v = await api.api_adminMeetTeam(S.token); if (!Array.isArray(v)) return null; ADM.mtTeam = { t: Date.now(), v: v }; return v; } catch (e) { return null; }
+  const c = ADM.mtTeam; if (!force && c && c.u === S.username && Date.now() - c.t < 60000) return c.v;   // the cache belongs to the person who is signed in
+  try { const v = await api.api_adminMeetTeam(S.token); if (!Array.isArray(v)) return null; ADM.mtTeam = { t: Date.now(), u: S.username, v: v }; return v; } catch (e) { return null; }
 }
 /** The recruiter chosen by default for a new link: me when my calendar is set up, otherwise "any available recruiter". */
 function mtRecDefault(team) {
@@ -4229,6 +4403,7 @@ const mtStepsHtml = owner => '<details class="mt-steps"><summary>How to share yo
   '<p class="hint">“See all event details” is enough to work out your free time, but then meetings cannot be created on your calendar. Nobody asks for your Google password: the permission is granted on Google’s own screen.</p></details>';
 
 async function renderMeetings(body, live = () => true) {
+  if (ADM.mtUser !== S.username) { ADM.mtMine = undefined; ADM.mtTeam = null; ADM.mtUser = S.username; }   // the filter and the team list of the person who used this page before are not kept
   const [cfg0, list0, team0] = await Promise.all([api.api_adminMeetConfig(S.token), api.api_adminBookings(S.token), mtTeam(true)]); if (!live()) return;
   let cfg = cfg0, list = list0, team = team0, wins = cfg.windows.map(w => ({ days: w.days.slice(), start: w.start, end: w.end }));
   let mine = ADM.mtMine !== undefined ? ADM.mtMine : !isAdminRole();     /* HR starts with their own requests, admins with everyone's */
@@ -4339,7 +4514,7 @@ async function loadBooking(code) {
     else {
       if (info.status === 'pending') h += '<div class="note" style="margin-top:12px">⏳ You asked for <b>' + esc(full(info.slotMs)) + '</b>. We will confirm by email. You can still choose another time below.</div>';
       if (info.status === 'rejected') h += '<div class="note" style="margin-top:12px">That time did not work for us. Please choose another one.</div>';
-      h += '<h3><span class="step">1</span>Your resume <span class="hint">(optional · PDF, DOC or DOCX, up to 4 MB)</span></h3><div class="runbar"><input type="file" id="bkCv" accept=".pdf,.doc,.docx" style="width:auto"><span class="hint" id="bkCvMsg">' + (info.cvName ? '✓ Received: ' + esc(info.cvName) + ' (upload again to replace it)' : '') + '</span></div>' +
+      h += '<h3><span class="step">1</span>Your resume <span class="hint">(optional · PDF, DOC or DOCX, up to 1 MB)</span></h3><div class="runbar"><input type="file" id="bkCv" accept=".pdf,.doc,.docx" style="width:auto"><span class="hint" id="bkCvMsg">' + (info.cvName ? '✓ Received: ' + esc(info.cvName) + ' (upload again to replace it)' : '') + '</span></div>' +
         '<h3><span class="step">2</span>Choose a time</h3><label for="bkTz">Your time zone</label><select id="bkTz" style="max-width:340px">' + zones.map(z => '<option' + (z === tz ? ' selected' : '') + '>' + esc(z) + '</option>').join('') + '</select><div class="hint" style="margin-top:4px">Each meeting lasts ' + info.durationMin + ' minutes. Times are shown in the time zone selected here.</div>';
       if (info.error) h += '<div class="err">' + esc(info.error) + '</div>';
       else if (!keys.length) h += '<div class="note" style="margin-top:10px">There are no free times right now. Please check back soon or reply to our email.</div>';
@@ -4352,7 +4527,7 @@ async function loadBooking(code) {
     if (e.target.id === 'bkTz') { tz = e.target.value; draw(); }
     else if (e.target.id === 'bkCv') {
       const f = e.target.files[0], msg = $('#bkCvMsg'); if (!f) return;
-      if (f.size > 4 * 1024 * 1024) { msg.textContent = 'That file is larger than 4 MB.'; return; }
+      if (f.size > 1024 * 1024) { msg.textContent = 'That file is larger than 1 MB.'; return; }   // the server (CV_MAX_KB = 1024) takes no more
       msg.innerHTML = '<span class="spin"></span> Uploading…';
       try { const b64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(f); }); const r = await api.api_bookingCv(code, b64, f.name); info.cvName = r.name; msg.textContent = '✓ Received: ' + r.name; }
       catch (x) { msg.textContent = x.message; }
@@ -4552,7 +4727,8 @@ const roleLabel = r => r === 'admin' ? 'Admin' : r === 'hr' ? 'HR' : r === 'proc
 const HR_STATUS = { in_process: ['In process', 'info'], selected: ['Selected', 'ok'], hired: ['Hired', 'ok'], on_hold: ['On hold', 'warn'], rejected: ['Rejected', 'bad'], withdrew: ['Withdrew (desistió)', 'bad'] };
 const HR_STATUS_KEYS = ['in_process', 'selected', 'hired', 'on_hold', 'rejected', 'withdrew'];
 const hiStat = s => { const x = HR_STATUS[s || 'in_process'] || [String(s), '']; return '<span class="chip ' + x[1] + '">' + esc(x[0]) + '</span>'; };
-const hiMs = v => { if (v == null || v === '') return 0; const n = Number(v); if (isFinite(n) && n > 1e11) return n; const t = Date.parse(v); return isFinite(t) ? t : 0; };
+/* a date as milliseconds, 0 = none. The server sends 0 / '' / null for "no date": Date.parse(0) is the year 2000, so a number that is not a real timestamp is "none", never a date (the dash and an empty sort key follow) */
+const hiMs = v => { if (v == null || v === '') return 0; const n = Number(v); if (isFinite(n)) { if (n > 1e11) return n; if (n <= 0 || typeof v === 'number') return 0; } const t = Date.parse(v); return isFinite(t) ? t : 0; };
 const hiDate = v => { const m = hiMs(v); return m ? fmtDate(m) : '—'; };
 const hiSize = b => { b = Number(b) || 0; return b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; };
 const hiLimit = kb => { kb = Number(kb) || 1024; return kb >= 1024 && kb % 1024 === 0 ? (kb / 1024) + ' MB' : kb + ' KB'; };
@@ -6361,6 +6537,7 @@ function cuCvCheck(name, size) {   /* '' when fine, otherwise 'empty' | 'size' |
   if (!(size > 0)) return 'empty'; if (size > CU_MAX_CV) return 'size';
   return /\.(pdf|doc|docx)$/i.test(String(name || '')) ? '' : 'type';
 }
+function cuMailIn(s) { const m = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/.exec(String(s == null ? '' : s)); return m ? m[0] : ''; }   /* the e-mail address inside a text ('' if none) */
 function cuSize(b) { b = Number(b) || 0; return b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; }
 function cuEmailOk(e) { e = String(e || '').trim(); return e.length >= 6 && e.length <= 120 && /^[^\s@<>"',;:()\[\]\\]+@[^\s@<>"',;:()\[\]\\]+\.[A-Za-z]{2,}$/.test(e) && e.indexOf('..') < 0; }
 function cuPhoneOk(p) { p = String(p || '').trim(); var d = p.replace(/\D/g, ''); return /^[0-9 +().\-]{7,24}$/.test(p) && d.length >= 7 && d.length <= 15; }
@@ -6531,7 +6708,8 @@ const CU_CLOSE_WHY = { filled: 'Position filled', cancelled: 'Vacancy cancelled'
 const CU_COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)', '#6b7a99', '#d98ab0', '#2aa3c4'];
 const cuN = v => { const n = Number(v); return isFinite(n) ? n : 0; };
 const cuBool = v => v === true || v === 1 || v === '1' || /^(true|yes|si|sí)$/i.test(String(v == null ? '' : v));
-const cuMs = v => { if (v == null || v === '') return 0; const n = Number(v); if (isFinite(n) && n > 1e11) return n; const t = Date.parse(v); return isFinite(t) ? t : 0; };
+/* a date as milliseconds, 0 = none. The server sends 0 for "never" (a vacancy with no applications): Date.parse(0) is the year 2000, so a number that is not a real timestamp is "none", never a date */
+const cuMs = v => { if (v == null || v === '') return 0; const n = Number(v); if (isFinite(n)) { if (n > 1e11) return n; if (n <= 0 || typeof v === 'number') return 0; } const t = Date.parse(v); return isFinite(t) ? t : 0; };
 const cuDate = v => { const m = cuMs(v); return m ? fmtDate(m) : '—'; };
 const cuDay = v => { const m = cuMs(v); return m ? new Date(m).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : '—'; };
 const cuTitle = v => String((v && (v.title_en || v.title_es)) || '(untitled)');
@@ -6670,14 +6848,14 @@ async function cuVacancies(ctx) {
     '<td data-sv="' + esc(v.status) + '">' + cuStatusChip(v.status) + (v.status === 'closed' && v.close_reason ? '<div class="hint">' + esc(CU_CLOSE_WHY[v.close_reason] || v.close_reason) + '</div>' : '') + (v.status === 'open' && v.valid_through_ms ? '<div class="hint">until ' + esc(cuDay(v.valid_through_ms)) + '</div>' : '') + '</td>' +
     '<td class="cu-wrap">' + esc(cuAreaLabel(v.area) || '—') + '</td><td class="cu-wrap">' + (esc(cuPlaces(v.locations, 'en').join('; ')) || '—') + '</td>' +
     '<td data-sv="' + v.c.applications + '"><b>' + v.c.applications + '</b><div class="hint">' + v.c.withCv + ' with CV' + (v.c.new ? ' · ' + v.c.new + ' new' : '') + '</div></td><td data-sv="' + Object.keys(v.c.bySource).reduce((s, k) => s + cuN(v.c.bySource[k]), 0) + '">' + cuBars(v.c.bySource) + '</td>' +
-    '<td data-sv="' + v.c.views + '">' + v.c.views + '</td><td data-sv="' + v.c.last + '" class="hint">' + (v.c.last ? esc(cuDate(v.c.last)) : '—') + '</td><td>' + acts(v) + '</td></tr>';
+    '<td data-sv="' + v.c.views + '">' + v.c.views + '</td><td data-sv="' + (v.c.last || '') + '" class="hint">' + (v.c.last ? esc(cuDate(v.c.last)) : '—') + '</td><td>' + acts(v) + '</td></tr>';   /* no application: no sort key either (an empty key sorts last in both directions) */
   const table = () => '<div class="tbl-wrap"><table class="list"><thead><tr><th>Vacancy</th><th>Status</th><th>Area</th><th>Where</th><th>Applications</th><th>Sources</th><th>Views</th><th>Last application</th><th>Actions</th></tr></thead><tbody>' +
     (shown().length ? shown().map(rowHtml).join('') : '<tr><td colspan="9" class="empty">' + (vacs.length ? 'No vacancy matches.' : 'No vacancies yet. Press “New vacancy” to create the first one.') + '</td></tr>') + '</tbody></table></div>';
   const drawT = () => { const h = $('#cuVT', box); if (!h) return; h.innerHTML = table(); srtTable(h, 'cu-vac', ['text', 'text', 'text', 'text', 'num', 'num', 'num', 'date', null]); const n = $('#cuVN', box); if (n) n.textContent = shown().length === vacs.length ? '' : shown().length + ' of ' + vacs.length; };
   box.innerHTML = '<div class="kpis">' + kp.map(k => '<div class="kpi" style="--k:var(--' + k[2] + ')"><span>' + k[0] + '</span><b>' + k[1] + '</b></div>').join('') + '</div>' +
     '<div class="toolbar">' + srtSearchHtml('cu-vac', 'Search title, area or place…', 'Search the vacancies', 'cuVQ') + '<label for="cuVS" class="hint" style="margin:0">Status</label><select id="cuVS"><option value="">All</option>' + Object.keys(CU_STATUS).map(k => '<option value="' + k + '"' + (CU.vacStatus === k ? ' selected' : '') + '>' + CU_STATUS[k][0] + '</option>').join('') + '</select><span class="hint" id="cuVN"></span><span class="sp"></span>' +
     '<button class="btn" type="button" data-a="refresh">↻ Refresh</button><button class="btn primary" type="button" data-a="new">+ New vacancy</button></div>' +
-    '<div id="cuVT"></div><p class="hint" style="margin-top:12px">The public pages (Settings → careers site) must be published again after a vacancy is opened, paused or closed. The application form itself reacts immediately.</p>';
+    '<div id="cuVT"></div><p class="hint" style="margin-top:12px">' + (isAdminRole() ? 'The public pages (Settings → careers site) must be published again after a vacancy is opened, paused or closed.' : 'The public pages must be published again by an admin after a vacancy is opened, paused or closed.') + ' The application form itself reacts immediately.</p>';   /* HR cannot open Settings */
   drawT();
   ctx.oninput = e => { if (e.target.id === 'cuVQ') { srtQ('cu-vac', e.target.value); drawT(); } };
   ctx.onchange = e => { if (e.target.id === 'cuVS') { CU.vacStatus = e.target.value; drawT(); } };
@@ -6714,7 +6892,7 @@ async function cuSetStatus(ctx, v, status, btn) {
   catch (e) { if (btn && btn.isConnected) btn.disabled = false; cuFail(e); return; }
   const warns = res && Array.isArray(res.warnings) ? res.warnings.filter(Boolean) : [];
   if (warns.length) await modal('<h3>Done, but check this</h3><ul>' + warns.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>', [{ label: 'OK', value: true, kind: 'primary' }]);
-  toast(status === 'open' ? 'Open: the apply link works now. Publish the careers site (Settings) to add its public page.' : status === 'paused' ? 'Paused: the apply link says the vacancy is not available.' : 'Saved', 6000);
+  toast(status === 'open' ? 'Open: the apply link works now.' + (isAdminRole() ? ' Publish the careers site (Settings) to add its public page.' : ' An admin must publish the careers site to add its public page.') : status === 'paused' ? 'Paused: the apply link says the vacancy is not available.' : 'Saved', 6000);
   if (ctx.alive()) { try { await cuVacancies(ctx); } catch (e) { cuFail(e); } }
 }
 async function cuCloseFlow(ctx, v, btn) {
@@ -7225,7 +7403,7 @@ const CU_PT = {
     errTitle: n => n === 1 ? 'Revisa este campo' : 'Revisa estos ' + n + ' campos', eReq: 'es obligatorio', eName: 'Escribe tu nombre completo (sin enlaces ni @).', eEmail: 'Escribe un correo electrónico válido, por ejemplo nombre@correo.com.', ePhone: 'Escribe un teléfono válido (entre 7 y 15 dígitos).', eCity: 'Escribe tu ciudad.', eCountry: 'Escribe tu país.',
     eLinkedin: 'Escribe el enlace de tu perfil de LinkedIn, por ejemplo https://www.linkedin.com/in/tu-nombre, o déjalo vacío.', eSalary: 'Usa solo letras (sin tildes), números y estos signos: . , / + - $ (máximo 40 caracteres).', eLangDup: 'Hay un idioma repetido.', eLangLevel: 'Elige el nivel del idioma.', eCvSize: 'El archivo pesa más de 1 MB. Reduce su tamaño y vuelve a elegirlo.', eCvType: 'Solo se aceptan archivos PDF, DOC o DOCX.', eCvEmpty: 'El archivo está vacío.', eCvRead: 'No pudimos leer el archivo. Elígelo de nuevo.',
     eConsent: 'Debes autorizar el tratamiento de tus datos personales para poder postularte.', ePriv: 'No se pudo cargar el aviso de privacidad. Actualiza la página e inténtalo de nuevo.', eSend: 'No pudimos enviar tu postulación.', eSendHint: 'Revisa tus datos e inténtalo de nuevo en unos minutos. Si el problema continúa, escríbenos por correo.',
-    okTitle: '¡Recibimos tu postulación!', okText: 'Gracias por tu interés en Global Cruises. Te enviamos un correo de confirmación (revisa también la carpeta de spam). El equipo de Selección revisará tu perfil y, si avanzas en el proceso, te contactará.', okMore: 'Ver otras vacantes',
+    okTitle: '¡Recibimos tu postulación!', okText: 'Gracias por tu interés en Global Cruises. Te enviamos un correo de confirmación (revisa también la carpeta de spam). El equipo de Selección revisará tu perfil y, si avanzas en el proceso, te contactará.', okNoMail: 'Gracias por tu interés en Global Cruises. Recibimos tu postulación, pero no pudimos enviarte un correo de confirmación. El equipo de Selección revisará tu perfil y, si avanzas en el proceso, te contactará.', okNoMailHr: 'Si tienes alguna duda, escribe a', okMore: 'Ver otras vacantes',
     privacyNote: 'Usamos tus datos solo para procesos de selección de Global Cruises, según el aviso de privacidad. No usamos cookies de seguimiento ni analítica.', source: 'Fuente'
   },
   en: {
@@ -7241,7 +7419,7 @@ const CU_PT = {
     errTitle: n => n === 1 ? 'Please check this field' : 'Please check these ' + n + ' fields', eReq: 'is required', eName: 'Enter your full name (no links or @).', eEmail: 'Enter a valid email address, for example name@mail.com.', ePhone: 'Enter a valid phone number (7 to 15 digits).', eCity: 'Enter your city.', eCountry: 'Enter your country.',
     eLinkedin: 'Enter your LinkedIn profile link, for example https://www.linkedin.com/in/your-name, or leave it empty.', eSalary: 'Use only letters (no accents), numbers and these signs: . , / + - $ (at most 40 characters).', eLangDup: 'A language is repeated.', eLangLevel: 'Choose the level of the language.', eCvSize: 'The file is larger than 1 MB. Make it smaller and choose it again.', eCvType: 'Only PDF, DOC or DOCX files are accepted.', eCvEmpty: 'The file is empty.', eCvRead: 'We could not read the file. Please choose it again.',
     eConsent: 'You must authorise the processing of your personal data to apply.', ePriv: 'The privacy notice could not be loaded. Refresh the page and try again.', eSend: 'We could not send your application.', eSendHint: 'Check your details and try again in a few minutes. If the problem continues, email us.',
-    okTitle: 'We received your application!', okText: 'Thank you for your interest in Global Cruises. We sent you a confirmation email (check your spam folder too). The Selection team will review your profile and will contact you if you move forward.', okMore: 'See other vacancies',
+    okTitle: 'We received your application!', okText: 'Thank you for your interest in Global Cruises. We sent you a confirmation email (check your spam folder too). The Selection team will review your profile and will contact you if you move forward.', okNoMail: 'Thank you for your interest in Global Cruises. We received your application, but we could not send you a confirmation email. The Selection team will review your profile and will contact you if you move forward.', okNoMailHr: 'If you have any question, write to', okMore: 'See other vacancies',
     privacyNote: 'We use your data only for Global Cruises selection processes, according to the privacy notice. We use no tracking cookies or analytics.', source: 'Source'
   }
 };
@@ -7296,7 +7474,7 @@ async function loadJobs(lang) {
 
 /* ---------------- application form ---------------- */
 function cuApNew(slug, src) {
-  return { slug: slug, src: CU_SOURCES.indexOf(src) >= 0 ? src : 'web', vac: null, priv: null, privOpen: false, privErr: '', f: { name: '', email: '', phone: '', city: '', country: '', linkedin: '', salary: '', hp: '', consent: false, pool: false, news: false }, langs: [{ lang: '', level: '' }], file: null, fileErr: '', errs: [], busy: false, sent: false, sendErr: '' };
+  return { slug: slug, src: CU_SOURCES.indexOf(src) >= 0 ? src : 'web', vac: null, priv: null, privOpen: false, privErr: '', f: { name: '', email: '', phone: '', city: '', country: '', linkedin: '', salary: '', hp: '', consent: false, pool: false, news: false }, langs: [{ lang: '', level: '' }], file: null, fileErr: '', errs: [], busy: false, sent: false, sendErr: '', noMail: false, noMailHr: '' };
 }
 const CU_COUNTRIES = ['Colombia', 'México', 'Perú', 'Chile', 'Argentina', 'Ecuador', 'Panamá', 'Costa Rica', 'Venezuela', 'República Dominicana', 'Brasil', 'Uruguay', 'Paraguay', 'Bolivia', 'Guatemala', 'Honduras', 'El Salvador', 'Nicaragua', 'Cuba', 'Puerto Rico', 'España', 'Estados Unidos', 'Canadá', 'Reino Unido', 'Italia', 'Alemania', 'Francia', 'Filipinas', 'India'];
 async function loadApply(slug, src, lang) {
@@ -7359,7 +7537,7 @@ async function loadApply(slug, src, lang) {
     const T = cuT(); cuLangBar('pbLangA'); $('#pbFootA').textContent = T.privacyNote;
     if (AP.sent) {
       cuPubTitle(T.okTitle);
-      main.innerHTML = '<div class="card pb-ok"><div class="tick" aria-hidden="true">✓</div><h1 id="apOk" tabindex="-1" style="font-size:24px">' + esc(T.okTitle) + '</h1><p>' + esc(T.okText) + '</p><a class="btn primary" href="#jobs">' + esc(T.okMore) + '</a></div>'; const h = $('#apOk'); if (h) h.focus(); window.scrollTo(0, 0); return;
+      main.innerHTML = '<div class="card pb-ok"><div class="tick" aria-hidden="true">✓</div><h1 id="apOk" tabindex="-1" style="font-size:24px">' + esc(T.okTitle) + '</h1><p>' + esc(AP.noMail ? T.okNoMail + (AP.noMailHr ? ' ' + T.okNoMailHr + ' ' + AP.noMailHr + '.' : '') : T.okText) + '</p><a class="btn primary" href="#jobs">' + esc(T.okMore) + '</a></div>'; const h = $('#apOk'); if (h) h.focus(); window.scrollTo(0, 0); return;
     }
     if (!AP.vac) {
       if (AP.state === 'loading') main.innerHTML = '<p class="muted" role="status"><span class="spin"></span> ' + esc(T.loading) + '</p>';
@@ -7414,6 +7592,7 @@ async function loadApply(slug, src, lang) {
         talentPool: !!f.pool, newsletter: !!f.news, hp: f.hp, cvName: cvName, cvB64: cvB64, lang: CUP.lang };
       const r = await api.api_apply(payload);
       if (r && r.ok === false) throw new Error(String(r.message || ''));
+      AP.noMail = !!r && r.confirmation_sent === false; AP.noMailHr = AP.noMail ? cuMailIn(r.message) : '';   /* the server sent no confirmation (cap, low quota, do-not-contact): "we sent you an email" would be false. The text comes from the table of the page, EVERY time it is drawn (a language switch changes it); only the address to write to is taken from the server's message */
       AP.sent = true; AP.busy = false; AP.f = cuApNew('', '').f; AP.file = null; render();
     } catch (e) { if (!alive()) return; AP.busy = false; AP.sendErr = String(e && e.message || ''); render(); const x = $('.pb-errs[role=alert]'); if (x) { x.setAttribute('tabindex', '-1'); x.focus(); } }
   }
