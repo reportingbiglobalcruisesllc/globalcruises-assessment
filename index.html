@@ -1906,7 +1906,7 @@ const scoreCell = (pct, rating) => pct == null ? '<span class="muted">—</span>
 async function loadAdmin() {
   show('v-admin'); hiringShell();
   mrShell();   // sidebar for the role: procurement sees only Market Research
-  $('#admTabs').onclick = e => { const b = e.target.closest('.tab'); if (b) { ADM.tab = b.dataset.tab; renderAdmin(); } };
+  $('#admTabs').onclick = e => { const b = e.target.closest('.tab'); if (b) { ADM.tab = mrSideTab(b.dataset.tab); renderAdmin(); } };
   if (isProcRole()) { ADM.tab = 'market'; return renderAdmin(); }   // no candidate / careers deep links for procurement
   if (cuDeepLink()) return;
   if (!hiringDeepLink()) renderAdmin();
@@ -1915,11 +1915,12 @@ async function getMods() { if (!ADM.mods) ADM.mods = await api.api_adminModules(
 async function renderAdmin() {
   const my = ++ADM.seq, live = () => my === ADM.seq;
   ADM.tab = mrClampTab(S.role, ADM.tab);   // each role opens only its own tabs: a saved or deep-linked tab it may not open lands on its start page
-  if (isProcRole()) ADM.tab = 'market';   // procurement sees Market Research only
+  if (isProcRole() && ADM.tab !== 'manual') ADM.tab = 'market';   // procurement sees Market Research and the Manual only
   if ((ADM.tab === 'team' || ADM.tab === 'settings') && !isAdminRole()) ADM.tab = 'dash';   // HR does not manage settings or the team
   $$('#admTabs .tab').forEach(t => t.classList.toggle('on', t.dataset.tab === ADM.tab));
   const body = $('#admBody'); body.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
   if (typeof srcHourWatchStop === 'function') srcHourWatchStop();   // leaving the Search profiles tab stops its hourly-limit timer (coming back sets it again while the limit still blocks)
+  if (typeof mrSideSync === 'function') mrSideSync();   // every page that opens relights the menu and recomputes "Sequences (draft)" (only the Market Research, Outreach and Manual pages did it, so the label of a draft that was saved or discarded stayed)
   try {
     if (ADM.tab === 'market') await renderMarket(body, live);
     else if (ADM.tab === 'dash') await renderDash(body, live);
@@ -1932,6 +1933,7 @@ async function renderAdmin() {
     else if (ADM.tab === 'hiring') await renderHiring(body, live);
     else if (ADM.tab === 'team') await renderTeam(body, live);
     else if (ADM.tab === 'new') await renderNew(body, live);
+    else if (ADM.tab === 'manual') await renderManual(body, live);
     else if (ADM.tab === 'vendors') await renderVendors(body, live);
     else await renderSettings(body, live);
   } catch (e) { if (isSessionErr(e)) return sessionLost(); if (!live()) return; body.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
@@ -4885,7 +4887,7 @@ async function renderTeam(body, live = () => true) {
     '<div class="team-grid"><div><div class="toolbar">' + srtSearchHtml('team', 'Search name, email, username or role…', 'Search the team', 'tQ') + '<span class="sp"></span><span class="hint" id="tCnt"></span></div><div id="tT"></div></div>' +
     '<div class="card"><h3>Add a team member</h3><p class="hint" style="margin:4px 0 0">A random password is created and shown once. It is emailed only if you tick the box.</p>' +
     '<label for="tN">Full name</label><input id="tN" type="text" maxlength="120"><label for="tE">Email</label><input id="tE" type="email" maxlength="120">' +
-    '<label for="tR">Role</label><select id="tR"><option value="hr">HR (candidates, careers, hiring, meetings, sourcing, outreach)</option><option value="admin">Admin (everything, Settings and Team)</option><option value="procurement">Procurement (Market Research only)</option></select>' +
+    '<label for="tR">Role</label><select id="tR"><option value="hr">HR (candidates, careers, hiring, meetings, sourcing, outreach)</option><option value="admin">Admin (everything, Settings and Team)</option><option value="procurement">Procurement (Market Research and Manual)</option></select>' +
     '<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-top:12px"><input type="checkbox" id="tS" style="width:auto"> Email the credentials to this person</label>' +
     '<div id="tErr" class="err hidden"></div><button class="btn primary" id="tMake" style="margin-top:12px">Create account</button></div></div>';
   const drawTeam = () => {
@@ -5768,24 +5770,31 @@ async function ouImportCsv(areaKey, onDone) {
 /* ====================================================================
  *  The Outreach page
  * ==================================================================== */
+/* Outreach has no tabs inside the page any more: Today, Sequences, Enrolled and Outreach settings are modules of the left menu ('ou:<page>', see MR_SIDE in market-research-ui.part.js). OU.sub is the page open; a click in the menu sets it
+   (mrSideTab) and renderAdmin draws this page; ouGo(sub) from another page does the same. */
+const OU_PAGES = {
+  today: ['Today', 'A daily list of people to contact. LinkedIn steps are done by you, by hand; only emails go out automatically.'],
+  sequences: ['Sequences', 'The plans of messages: the steps of each one (LinkedIn invitation, message, email) and the days between them.'],
+  enrolled: ['Enrolled', 'The people who are in a sequence and the step each one is at.'],
+  settings: ['Outreach settings', 'Your daily goal, how many emails go out a day and when.']
+};
+function ouMenuSync() { if (typeof mrSideSync !== 'function') return; mrSideSync(); }   // the menu says "Sequences (draft)" only while a plan has unsaved changes: it is recomputed whenever a draft ends (saved, discarded), in renderAdmin on every navigation, and at sign-in
 async function renderOutreach(body, live = () => true) {
   const OU = ouState(), my = ++OU.run;
-  body.innerHTML = phead('Outreach', 'A daily list of people to contact. LinkedIn steps are done by you, by hand; only emails go out automatically.', '') +
-    '<div id="ouRoot"><div class="tabs" id="ouTabs" role="tablist" aria-label="Outreach sections">' + [['today', 'Today'], ['sequences', 'Sequences'], ['enrolled', 'Enrolled'], ['settings', 'Settings']].map(t => '<button class="tab' + (OU.sub === t[0] ? ' on' : '') + '" role="tab" aria-selected="' + (OU.sub === t[0]) + '" data-sub="' + t[0] + '">' + t[1] + (t[0] === 'sequences' && OU.ed && OU.ed.dirty ? ' (draft)' : '') + '</button>').join('') + '</div><div id="ouBox"></div></div>';
+  if (!OU_PAGES[OU.sub]) OU.sub = 'today';
+  if (typeof mrSideSync === 'function') mrSideSync();   // the module of the menu that is open is lit (and Sequences says "(draft)" while a plan has unsaved changes)
+  const pg = OU_PAGES[OU.sub];
+  body.innerHTML = phead(pg[0], pg[1], '') + '<div id="ouRoot"><div id="ouBox"></div></div>';
   const root = $('#ouRoot', body), box = $('#ouBox', root);
   let ctx = null;
   const newCtx = () => { const n = ++OU.draw; ctx = { OU: OU, box: box, root: root, n: n, alive: () => live() && my === OU.run && root.isConnected && n === OU.draw, onclick: null, onchange: null, oninput: null, onkeydown: null }; return ctx; };
-  const show = sub => {
-    OU.sub = sub; $$('#ouTabs .tab', root).forEach(b => { const on = b.dataset.sub === sub; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
-    const c = newCtx(); box.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
-    Promise.resolve(({ today: ouToday, sequences: ouSequences, enrolled: ouEnrolled, settings: ouSettings })[sub](c)).catch(e => { if (!c.alive()) return; if (isSessionErr(e)) return sessionLost(); box.innerHTML = '<div class="err">' + esc((e && e.message) || 'Something went wrong') + '</div>'; });
-  };
-  root.onclick = e => { const t = e.target.closest('#ouTabs .tab'); if (t) { show(t.dataset.sub); return; } if (ctx && ctx.onclick) ctx.onclick(e); };
+  root.onclick = e => { if (ctx && ctx.onclick) ctx.onclick(e); };
   root.onchange = e => { if (ctx && ctx.onchange) ctx.onchange(e); };
   root.oninput = e => { if (ctx && ctx.oninput) ctx.oninput(e); };
   root.onkeydown = e => { if (ctx && ctx.onkeydown) ctx.onkeydown(e); };
   ['focusout', 'keyup', 'mouseup', 'select'].forEach(ev => root.addEventListener(ev, e => { if (ctx && ctx.onsel) ctx.onsel(e); }, true));   /* added once on this page's own root: it disappears with the page */
-  show(OU.sub);
+  const c = newCtx(); box.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
+  Promise.resolve(({ today: ouToday, sequences: ouSequences, enrolled: ouEnrolled, settings: ouSettings })[OU.sub](c)).catch(e => { if (!c.alive()) return; if (isSessionErr(e)) return sessionLost(); box.innerHTML = '<div class="err">' + esc((e && e.message) || 'Something went wrong') + '</div>'; });
 }
 
 /* ───────────── TODAY ───────────── */
@@ -5804,7 +5813,7 @@ async function ouToday(ctx) {
     const cap = Math.max(0, ouNum(st.emailCap, 30)), sent = Math.max(0, ouNum(st.emailsToday)), rem = st.emailRemainingQuota;
     const left = OU.tasks.length;
     $h.innerHTML = '<div class="ou-ring' + (done >= goal ? ' met' : '') + '" role="progressbar" aria-valuemin="0" aria-valuemax="' + goal + '" aria-valuenow="' + Math.min(done, goal) + '" aria-label="Steps done today"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="bg" cx="60" cy="60" r="52" fill="none" stroke-width="11"/><circle class="fg" cx="60" cy="60" r="52" fill="none" stroke-width="11" stroke-linecap="round" stroke-dasharray="' + (pct * C).toFixed(1) + ' ' + C.toFixed(1) + '"/></svg><div class="tx"><div><b>' + done + '</b></div><span>/ ' + goal + ' today</span></div></div>' +
-      '<div><h3 style="margin:0">' + (done >= goal ? 'Goal reached' : ouPlural(Math.max(0, goal - done), 'step') + ' to your goal') + '</h3><div class="hint" style="margin-top:2px">' + (left ? ouPlural(left, 'task') + ' waiting' + (ouNum(st.dueTotal) > left && ouNum(st.dueTotal) >= 100 ? ' (the oldest ' + left + ' of ' + st.dueTotal + ' due; the rest appear as you finish)' : '') + (OU.filter ? ' (' + ouPlural(visible().length, 'shown') + ')' : '') : 'Nothing waiting right now') + '. Set the goal in Settings.</div>' +
+      '<div><h3 style="margin:0">' + (done >= goal ? 'Goal reached' : ouPlural(Math.max(0, goal - done), 'step') + ' to your goal') + '</h3><div class="hint" style="margin-top:2px">' + (left ? ouPlural(left, 'task') + ' waiting' + (ouNum(st.dueTotal) > left && ouNum(st.dueTotal) >= 100 ? ' (the oldest ' + left + ' of ' + st.dueTotal + ' due; the rest appear as you finish)' : '') + (OU.filter ? ' (' + ouPlural(visible().length, 'shown') + ')' : '') : 'Nothing waiting right now') + '. Set the goal in Outreach settings.</div>' +
       '<div class="ou-meter"><span class="hint" style="min-width:74px">Emails today</span><div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + cap + '" aria-valuenow="' + Math.min(sent, cap) + '" aria-label="Emails sent today"><div class="fill ' + (cap && sent >= cap ? 'warn' : '') + '" style="width:' + (cap ? Math.min(100, sent / cap * 100) : 0) + '%"></div></div><b>' + sent + ' / ' + cap + '</b></div>' +
       (rem != null && ouNum(rem) < cap - sent ? '<div class="hint" style="margin-top:4px">Only ' + ouNum(rem) + ' more emails are possible today (the shared Google mail quota keeps a reserve for system emails).</div>' : '') + '</div>';
     const msg = done + ' of ' + goal + ' steps done today. ' + sent + ' of ' + cap + ' emails sent.';
@@ -5980,7 +5989,7 @@ async function ouToday(ctx) {
 async function ouSequences(ctx) {
   const OU = ctx.OU, box = ctx.box, adm = isAdminRole();
   async function listView() {
-    ctx.onclick = ctx.onchange = ctx.oninput = ctx.onkeydown = ctx.onsel = null; OU.ed = null;
+    ctx.onclick = ctx.onchange = ctx.oninput = ctx.onkeydown = ctx.onsel = null; OU.ed = null; ouMenuSync();
     box.innerHTML = '<p class="muted"><span class="spin"></span> Loading…</p>';
     let L; try { L = await api.api_adminSeqList(S.token); } catch (e) { if (!ctx.alive()) return; if (isSessionErr(e)) return sessionLost(); box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
     if (!ctx.alive()) return; L = Array.isArray(L) ? L : []; OU.seqs = L;
@@ -6156,7 +6165,7 @@ async function ouSequences(ctx) {
     const steps = ed.steps.map((x, i) => { let id = x.id; if (!id) { do { k++; id = 's' + k; } while (used.has(id)); used.add(id); } const o = { id: id, channel: x.channel, label: x.label.trim(), delayDays: i === 0 ? 0 : Math.round(Number(x.delayDays)), subject: x.channel === 'email' ? x.subject.trim() : '', body: x.body }; if (x.channelNote.trim()) o.channelNote = x.channelNote.trim(); return o; });
     const req = { name: ed.name.trim(), lang: ed.lang, steps: steps, note: ed.note.trim() }; if (ed.id) req.id = ed.id;
     const b = $('#edSave', box); b.disabled = true;
-    try { await api.api_adminSeqSave(S.token, req); toast('Sequence saved'); ed.dirty = false; if (ctx.alive()) listView(); }
+    try { await api.api_adminSeqSave(S.token, req); toast('Sequence saved'); ed.dirty = false; ouMenuSync(); if (ctx.alive()) listView(); }
     catch (e) { if (b.isConnected) b.disabled = false; if (isSessionErr(e)) return sessionLost(); if (ctx.alive() && OU.ed === ed) { ed.errs = [e.message]; const h = $('#edErr', box); if (h) h.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; } }
   }
   if (OU.ed && OU.ed.dirty) { editor(null, OU.ed); toast('Your unsaved sequence was kept.', 3000); }   // you left while editing: the draft is still here
@@ -7645,7 +7654,7 @@ window.addEventListener('hashchange', () => {
 /* ====================================================================
  *  MARKET RESEARCH (admin console, procurement team): find providers per cruise port, contact them, learn their rates and compare
  *  them with a should-cost benchmark. The benchmark comes from an Excel file imported by an admin (there is no live database link).
- *  Menu: Search offers (the landing page), Market rates (Benchmark, Side by side), Partners (Suppliers, Contracts, Quotes), Admin (Data).
+ *  Menu (left, one module per page, no tabs): Search offers (the landing page), Map, Benchmark, Side by side, Suppliers, AI search, Contracts, Quotes, Provider sign-ups, Data (admin).
  *  Nothing here sends an email: the draft is copied or opened in the person's own mail program.
  *  Source: tools/market-research-ui.part.js  ->  node tools/build-sourcing.js
  *  The code between MR-PURE-START and MR-PURE-END has no DOM: tools/market-research-ui.test.js runs it as written here.
@@ -7699,7 +7708,7 @@ window.addEventListener('hashchange', () => {
 })();
 (function marketSearchStyle() {   // the page "Search offers": top bar, left filters, cards
   const s = document.createElement('style');
-  s.textContent = '.mr-sub{gap:4px}.mr-sub .tab{padding:4px 13px;font-size:13px}' +
+  s.textContent = 
     '.mr-s-top{padding:16px 18px;display:grid;gap:12px;margin-bottom:16px}.mr-s-row{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:flex-start}' +
     '.mr-s-lbl{flex:0 0 64px;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding-top:7px}' +
     '.mr-s-where{display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex:1 1 320px;min-width:0}.mr-s-pl{display:flex;gap:6px;flex-wrap:wrap}.mr-s-pl:empty{display:none}.mr-s-where .mr-combo{flex:1 1 220px;max-width:340px}' +
@@ -7723,6 +7732,12 @@ window.addEventListener('hashchange', () => {
     '.mr-sc-d{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}.mr-sc-d[hidden]{display:none}' +
     '.mr-st-w{overflow-x:auto;max-width:100%}table.list.mr-st{min-width:620px;font-size:13px}table.list.mr-st th,table.list.mr-st td{padding:7px 9px;vertical-align:top}table.list.mr-st th{white-space:normal;vertical-align:bottom}' +
     '.mr-st th.n,.mr-st td.n{text-align:right}.mr-st td{white-space:nowrap}.mr-st td.wr{white-space:normal;min-width:84px;overflow-wrap:anywhere}.mr-st-o td:nth-child(2){white-space:normal;min-width:60px}.mr-st-o td:nth-child(5){min-width:140px}.mr-s-empty{text-align:left}.mr-foot{margin-top:18px;font-size:13px}.mr-foot summary{cursor:pointer;color:var(--muted);font-weight:600}.mr-foot p{margin:6px 0 0}';
+  document.head.appendChild(s);
+})();
+(function marketSideStyle() {   // the left menu is long (every page of Market Research and of Outreach is a module): it scrolls by itself, so the user's name, Password and Sign out always stay in view
+  const s = document.createElement('style');
+  s.textContent = '#admTabs{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}#admTabs .tab{padding:8px 12px}#admTabs .cap{flex:none}.side .foot{flex:none}' +
+    '@media (max-width:900px){.shell{grid-template-columns:minmax(0,1fr)}.side{min-width:0}#admTabs{flex:1 1 100%;min-width:0;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden}#admTabs .tab{flex:none;white-space:nowrap}.side .foot{flex:0 1 auto;min-width:0;max-width:100%}}';   // on a narrow screen the menu is one row that scrolls sideways (26 modules would fill the screen otherwise), and the block with the name, Password and Sign out may shrink (a long name is cut with ...) so the buttons never leave the screen
   document.head.appendChild(s);
 })();
 (function marketSegStyle() {   // the Segment column, the segment filter and the coverage strip of the transport prices (read from the title of each price)
@@ -7891,15 +7906,50 @@ function mrBadge(vs) {
 }
 
 /* ---------- role / navigation ---------- */
-function mrTabsFor(role) { const t = []; MR_NAV.forEach(g => { if (g[3] && role !== 'admin') return; g[2].forEach(l => t.push([l[0], l[1]])); }); return t; }   // the leaves, in the order of the menu (Admin > Data for admins only); st.tab is always one of these keys
-/* Role views. ADMIN sees everything. PROCUREMENT sees only Market Research (the procurement team's tool). HR sees only the HR work: Overview, Candidates, Careers, Hiring,
-   Invite candidate, Meetings, Sourcing, Outreach and the Test catalog (no Market Research, no Settings, no Team). Any other role sees nothing. */
-const MR_HR_TABS = ['dash', 'cands', 'careers', 'hiring', 'new', 'meetings', 'sourcing', 'outreach', 'catalog', 'vendors'];   // 'vendors' = Contracted suppliers: the suppliers under a NetSuite contract and which to block (its own API, no prices or contacts)
-function mrTabAllowed(role, tab) { return role === 'admin' ? true : role === 'procurement' ? tab === 'market' : role === 'hr' ? MR_HR_TABS.indexOf(tab) >= 0 : false; }
+/* THE LEFT MENU, in order: [key, label, section]. Nothing is a tab inside a page any more: every page of Market Research and of Outreach is a module of this menu ('mr:<page>', 'ou:<page>'); the older pages keep their keys (dash, cands, ...);
+   'manual' is the help page. st.tab (Market Research) and OU.sub (Outreach) stay the page keys the code already uses; a click on a module sets them (mrSideTab) and the page that renders them is 'market' / 'outreach'. */
+const MR_SIDE = [
+  ['dash', 'Overview', 'Workspace'], ['cands', 'Candidates', 'Workspace'], ['careers', 'Careers', 'Workspace'], ['hiring', 'Hiring', 'Workspace'], ['new', 'Invite candidate', 'Workspace'], ['meetings', 'Meetings', 'Workspace'], ['sourcing', 'Sourcing', 'Workspace'],
+  ['mr:search', 'Search offers', 'Market Research'], ['mr:map', 'Map', 'Market Research'], ['mr:benchmark', 'Benchmark', 'Market Research'], ['mr:compare', 'Side by side', 'Market Research'], ['mr:suppliers', 'Suppliers', 'Market Research'], ['mr:ai', 'AI search', 'Market Research'],
+  ['mr:contracts', 'Contracts', 'Market Research'], ['mr:quotes', 'Quotes', 'Market Research'], ['mr:signups', 'Provider sign-ups', 'Market Research'], ['mr:data', 'Data', 'Market Research'],
+  ['ou:today', 'Today', 'Outreach'], ['ou:sequences', 'Sequences', 'Outreach'], ['ou:enrolled', 'Enrolled', 'Outreach'], ['ou:settings', 'Outreach settings', 'Outreach'],
+  ['catalog', 'Test catalog', 'Tools'], ['vendors', 'Contracted suppliers', 'Tools'], ['team', 'Team', 'Tools'], ['settings', 'Settings', 'Tools'],
+  ['manual', 'Manual', 'Help']
+];
+/* the title and the one line under it of each Market Research page (the module is the page: there is no "Market Research" title with tabs under it) */
+const MR_PAGES = {
+  search: ['Search offers', 'Pick a port or city and see what can be bought there: market prices from every source and our NetSuite contracts.'],
+  map: ['Map', 'The ports on a map: which have rates, contracts or suppliers.'],
+  benchmark: ['Benchmark', 'The market price of a service in a port: the low, the middle and the high of the rates on file.'],
+  compare: ['Side by side', 'Compare the rates of several ports next to each other.'],
+  suppliers: ['Suppliers', 'The directory of providers: filter by place, contact them, follow their status and export it to Excel.'],
+  ai: ['AI search', 'Ask the AI to find providers (guides, drivers, buses, staff) at the places you choose. Nothing is searched until you press Find.'],
+  contracts: ['Contracts', 'The lines of our NetSuite purchase contracts: vendor, service, price and validity.'],
+  quotes: ['Quotes', 'The prices providers quoted to us, compared with the benchmark.'],
+  signups: ['Provider sign-ups', 'Companies that registered themselves through the public link: review them and add them to Suppliers.'],
+  data: ['Data', 'Import the Excel files that feed Market Research (admin only).']
+};
+/* the Market Research pages a role may open, in the order of the menu: [page key, label]; st.tab is always one of these keys */
+function mrTabsFor(role) { const t = []; MR_SIDE.forEach(x => { if (x[0].indexOf('mr:') === 0 && mrTabAllowed(role, x[0])) t.push([x[0].slice(3), x[1]]); }); return t; }
+/* Role views. ADMIN sees everything. PROCUREMENT sees Market Research (all its pages but Data) and the Manual. HR sees only the HR work: Overview, Candidates, Careers, Hiring,
+   Invite candidate, Meetings, Sourcing, Outreach (its four pages), the Test catalog, Contracted suppliers and the Manual (no Market Research, no Settings, no Team). Any other role sees nothing. */
+const MR_HR_TABS = ['dash', 'cands', 'careers', 'hiring', 'new', 'meetings', 'sourcing', 'outreach', 'catalog', 'vendors'];   // 'vendors' = Contracted suppliers: the suppliers under a NetSuite contract and which to block (its own API, no prices or contacts); 'outreach' = the page that draws the 'ou:' modules
+const mrIsModule = key => MR_SIDE.some(x => x[0] === key);
+function mrTabAllowed(role, tab) {
+  tab = String(tab == null ? '' : tab); if (role === 'admin') return true;
+  if (tab === 'manual') return role === 'hr' || role === 'procurement';
+  if (role === 'procurement') return tab === 'market' || (tab.indexOf('mr:') === 0 && tab !== 'mr:data' && mrIsModule(tab));
+  if (role === 'hr') return MR_HR_TABS.indexOf(tab) >= 0 || (tab.indexOf('ou:') === 0 && mrIsModule(tab));
+  return false;
+}
 /* the tab a role may open: the one asked for when it is allowed, else its landing page (procurement: Market Research, everyone else: Overview) */
 function mrClampTab(role, tab) { return tab && mrTabAllowed(role, tab) ? tab : role === 'procurement' ? 'market' : 'dash'; }
 /* which sidebar items a role sees */
 function mrVisibleTabs(role, keys, adminOnly) { return keys.filter(k => mrTabAllowed(role, k)); }
+/* the menu a role sees: [{key, label, section}] in order, and which sections have at least one item (a heading with nothing under it is not shown) */
+function mrSideFor(role) { return MR_SIDE.filter(x => mrTabAllowed(role, x[0])).map(x => ({ key: x[0], label: x[1], section: x[2] })); }
+/* the module that is open now: Market Research and Outreach pages are told apart by their own state */
+function mrSideOpen(adminTab, mrTab, ouSub) { return adminTab === 'market' ? 'mr:' + mrTab : adminTab === 'outreach' ? 'ou:' + ouSub : adminTab; }
 /* Market Research is for admin and procurement only: a procurement person never sees the HR tools, HR never sees this one */
 const mrRoleCan = role => role === 'admin' || role === 'procurement';
 
@@ -8605,7 +8655,7 @@ function mrSamplesHtml(a) {
   const segCounts = r.segment_counts || null, selSeg = mrSegSplit(a.seg), showSeg = !!segCounts && (selSeg.length > 0 || MR_SEG_LABELS.some(l => segCounts[l] > 0) || r.rows.some(x => mrNorm(x.category) === 'transporte'));   // only a transport service has segments: a guide's window has no such column
   const pend = !!a.segBusy, segBar = showSeg ? mrSegFilterHtml(segCounts, selSeg, { busy: pend || !!a.more, pending: pend }) : '';   // pend: a pick is on its way and r is still the answer of the old one: the page does not claim the new filter over those rows (no note, rows and sources marked busy). a.more: the next page is on its way: the buttons look busy too (the handler ignores them then), but the rows are the answer of the pick: not dimmed, the note stays
   if (!r.rows.length && !r.total && (selSeg.length || pend)) return '<div class="mr-sec"><h4>Individual rates (0)</h4>' + segBar + (pend ? '<div class="empty mr-dim" aria-busy="true">Filtering the individual rates…</div>' : '<div class="empty" role="status">No individual rate of this service has all the selected segments.</div>') + '</div>';   // the filter hides everything: the buttons stay, to change it (while a pick is on its way the old empty answer says nothing: neither "not imported yet" after Clear nor "no rate has all" for the new pick)
-  if (!r.rows.length && !r.total) return '<div class="empty" role="status"><b>Individual rates are not imported yet.</b> Admin: Data &gt; Import individual rates' + (a.admin ? ' <button class="btn sm" data-go-data style="margin-left:6px">Open the Data tab</button>' : '') + '<div class="hint" style="margin-top:6px">If they were imported, no individual rate matches this service at this port.</div></div>';
+  if (!r.rows.length && !r.total) return '<div class="empty" role="status"><b>Individual rates are not imported yet.</b> Admin: Data &gt; Import individual rates' + (a.admin ? ' <button class="btn sm" data-go-data style="margin-left:6px">Open Data</button>' : '') + '<div class="hint" style="margin-top:6px">If they were imported, no individual rate matches this service at this port.</div></div>';
   const money = v => (v == null ? '—' : mrUsd(v)), sort = a.sort || {};
   const src = r.by_source.length ? '<div class="mr-sec' + (pend ? ' mr-dim' : '') + '"' + (pend ? ' aria-busy="true"' : '') + ' style="margin-top:12px"><h4>By source</h4><div class="mr-list">' + r.by_source.map(x => {
     const shown = x.sup_names.slice(0, 6), more = Math.max(0, (x.sup_n == null ? shown.length : x.sup_n) - shown.length);   // the server names at most 5 suppliers a source: the count says how many more there are
@@ -8834,7 +8884,7 @@ function mrAiSkippedText(list) {
   return (Array.isArray(list) ? list : []).map(s => mrAiRoleLabel(s.role) + ' ' + mrAiAgo(s.days) + (s.found ? ' (' + s.found + ' found)' : ' (nothing found)')).join(' · ');
 }
 /* ---------- Excel: the sheets of the Market Research workbooks (sheets for xlsxBuild) ---------- */
-const MR_XLSX_SAMPLE_CAP = 5000, MR_XLSX_SUP_CAP = 5000, MR_XLSX_PAGE = 300;
+const MR_XLSX_SAMPLE_CAP = 5000, MR_XLSX_SUP_CAP = 5000, MR_XLSX_QUOTE_CAP = 5000, MR_XLSX_PAGE = 300;
 /* every page of the individual rates of a port (all its services, or each of the given services one by one), up to a cap: {rows, total, truncated}. call(name, req) is mrApi. */
 async function mrSamplesAll(call, port, services, o) {
   o = o || {}; const cap = o.cap || MR_XLSX_SAMPLE_CAP, rows = []; let total = 0;
@@ -9055,7 +9105,7 @@ function mrAiRolesInner(roles, custom) {
 /* a = {places, roles, customRoles, lang, remaining (searches left today, or null when unknown)} */
 function mrAiFormHtml(a, comboHtml) {
   a = a || {}; const per = mrAiEnginePer(a.engines, a.engine), cost = mrAiCostFor(mrAiNeedNow(a.cov, a.places, a.catalog, 'auto'), a.remaining, per);
-  return '<div class="card mr-ai" id="mrAiCard"><div class="mr-sec-h" style="margin:0 0 6px"><h3>Find suppliers with AI</h3><button class="btn sm ghost" id="mrAiX" aria-label="Close the AI finder">✕ Close</button></div>' +
+  return '<div class="card mr-ai" id="mrAiCard">' +
     '<p class="hint" style="margin:0 0 4px">The AI searches public web pages for providers in any city, port or region and shows whether each one is a company or an individual, its public contact and any published rate. Only the places, roles and languages are sent, plus the names and websites of the providers you already have at that place, so the AI does not list them again. It uses one AI search for each place (all the roles of a place go together). Nothing is saved or contacted until you press Add.</p>' +
     '<fieldset id="mrAiFs" style="border:0;margin:0;padding:0;min-width:0"><div class="mr-g2"><div class="full"><label for="mrAip">Places <span class="hint">(up to ' + MR_AI_PLACE_MAX + ': a port, a city, a region, anywhere in the world)</span></label><div id="mrAiPw">' + mrAiPlacesHtml(a.places) + '</div><div style="margin-top:6px">' + comboHtml + '</div></div>' +
     '<div class="full"><label id="mrAiRl">Roles <span class="hint">(pick one or several, or add your own)</span></label><div id="mrAiRw">' + mrAiRolesInner(a.roles, a.customRoles) + '</div></div>' +
@@ -9074,11 +9124,23 @@ async function mrSuppliersAll(call, req, cap) {
   }
   return { rows: rows, total: total, truncated: total > rows.length };
 }
+/* every quote that matches (the server sends 200 at a time, newest first, and says how many match): one page without offset (what an older server sends too), the next ones with it; {rows, total, truncated} like mrSuppliersAll */
+async function mrQuotesAll(call, req, cap) {
+  cap = cap || MR_XLSX_QUOTE_CAP; const rows = []; let total = 0, off = 0;
+  for (;;) {
+    const r = await call('api_mrQuotes', off ? Object.assign({}, req, { offset: off }) : Object.assign({}, req)), got = Array.isArray(r && r.rows) ? r.rows : [], known = !!r && r.total !== undefined && r.total !== null && isFinite(Number(r.total));
+    got.forEach(x => { if (rows.length < cap) rows.push(x); }); off += got.length; total = known ? Math.max(Number(r.total), off) : off;
+    if (!known) { if (got.length >= 200) total = off + 1; break; }   // a server that does not count sends the newest 200 and nothing else: a full page may have more behind it
+    if (!got.length || off >= total || rows.length >= cap) break;
+  }
+  return { rows: rows, total: total, truncated: total > rows.length };
+}
 /* what to tell after an export: the sheets and their rows, a cut in the individual rates, anything that could not be read */
 function mrXlsxMsg(sheets, o) {
   o = o || {}; let m = 'Excel saved: ' + (sheets || []).map(s => s.name + ' (' + mrThousands(s.rows) + ')').join(', ') + '.';
   if (o.samples && o.samples.truncated) m += ' Rates detail has the first ' + mrThousands(o.samples.rows.length) + ' of ' + mrThousands(o.samples.total) + ' individual rates: filter the services to export the rest.';
   if (o.suppliers && o.suppliers.truncated) m += ' Suppliers: the first ' + mrThousands(o.suppliers.rows.length) + ' of ' + mrThousands(o.suppliers.total) + '.';
+  if (o.quotes && o.quotes.truncated) m += ' Quotes: only the newest ' + mrThousands(o.quotes.rows.length) + (o.quotes.total > o.quotes.rows.length + 1 ? ' of ' + mrThousands(o.quotes.total) : '') + ' could be read, so older ones are missing from this file.';
   if (o.notes && o.notes.length) m += ' Not included (could not be read): ' + o.notes.join(', ') + '.';
   return m;
 }
@@ -9174,7 +9236,7 @@ const MR_SEARCH_CLASSES = [['all', 'All vehicles', 'No vehicle offers at these p
   ['minibus', 'Midibus 17–26 seats', 'No midibuses (17–26 seats) at these places.'], ['bus', 'Coach 27+ seats', 'No coaches (27 seats or more) at these places.'], ['na', 'Capacity not published', 'No offers without a published capacity at these places.']];
 const MR_SEARCH_SORTS = [['recommended', 'Recommended', 'Cards with a market price and a contract first, then the ones with most offers'], ['price', 'Lowest price', 'The cheapest “from” price first'], ['offers', 'Most offers', 'The card with most offers behind its price first'], ['contract', 'Contracted first', 'Cards with a NetSuite contract first']];
 const MR_SEARCH_AI_ROLES = { vehicle: ['vehicle_charter', 'coach', 'transfer'], guide: ['guide'], staff: ['staff'] };   // the roles of the AI finder (MR_AI_KINDS) that match each service group
-/* The "already listed" count of the cards is made by service GROUP (gas/MarketResearch.js mrSupGroup_: vehicles span several categories, guides and staff too), so Partners > Suppliers has a service-group filter.
+/* The "already listed" count of the cards is made by service GROUP (gas/MarketResearch.js mrSupGroup_: vehicles span several categories, guides and staff too), so the Suppliers module has a service-group filter.
    The page only sends the group (req.group of api_mrSuppliers: 'vehicle' | 'guide' | 'staff'); the SERVER maps the categories and applies it with the other filters before the status counts and the page, so there is no copy of the mapping here. */
 const MR_SUP_GROUPS = [['', 'Any service'], ['vehicle', 'Transfers & vehicles'], ['guide', 'Guide'], ['staff', 'Staff']];
 /* the sources that are NOT (or only partly) in the results and why (status as of the date; said plainly under the results). Update the date and the lists when a source is loaded or dropped.
@@ -9386,24 +9448,8 @@ function mrSearchPreflight(places, group) {
   (places || []).forEach(p => gs.forEach(g => { const b = p.coverage && p.coverage.by_group && p.coverage.by_group[g]; if (!b) return; n += b.n; per[g] += b.n; MR_STATUSES.forEach(x => { by[x[0]] += (b.by_status && b.by_status[x[0]]) || 0; }); }));
   const what = gs.length === 1 ? ' for ' + MR_SEARCH_GNAME[gs[0]] : '', where = (places || []).length === 1 ? ' in ' + mrSearchPlaceName(places[0]) : ' in ' + (places || []).length + ' places';
   const text = n ? n + ' provider' + (n === 1 ? '' : 's') + ' already listed' + what + where : 'No providers in the directory yet' + what + where;   // "the directory" = the Suppliers list: the vendors of NetSuite contracts are not counted in it
-  const title = n ? [MR_STATUSES.filter(x => by[x[0]] > 0).map(x => x[1] + ' ' + by[x[0]]).join(' · '), gs.length > 1 ? gs.map(g => MR_SEARCH_GNAME[g] + ' ' + per[g]).join(' · ') : ''].filter(Boolean).join(' — ') + '. Counted by service group, as Open Suppliers lists them. Free: nothing is searched until you press Find in the AI panel.' : 'Free: nothing is searched until you press Find in the AI panel.';
+  const title = n ? [MR_STATUSES.filter(x => by[x[0]] > 0).map(x => x[1] + ' ' + by[x[0]]).join(' · '), gs.length > 1 ? gs.map(g => MR_SEARCH_GNAME[g] + ' ' + per[g]).join(' · ') : ''].filter(Boolean).join(' — ') + '. Counted by service group, as Open Suppliers lists them. Free: nothing is searched until you press Find in AI search.' : 'Free: nothing is searched until you press Find in AI search.';
   return { n: n, text: text, title: title };
-}
-
-/* ---- menu ---- */
-const MR_NAV = [['search', 'Search', [['search', 'Search offers'], ['map', 'Map']]], ['rates', 'Market rates', [['benchmark', 'Benchmark'], ['compare', 'Side by side']]], ['partners', 'Partners', [['suppliers', 'Suppliers'], ['contracts', 'Contracts'], ['quotes', 'Quotes'], ['signups', 'Provider sign-ups']]], ['admin', 'Admin', [['data', 'Data']], true]];   // [group, label, [leaf key, label]..., admin only]: st.tab stays the LEAF key, the group is derived from it
-function mrGroupOf(tab) { const g = MR_NAV.find(x => x[2].some(l => l[0] === tab)); return g ? g[0] : ''; }
-/* the two rows of the menu for a role and the tab open now. groups: one per group the role may use, each opening its leaf (the one that was open last in it, else the first); leaves: the leaves of the open group (none when it has one) */
-function mrNavFor(role, tab, last) {
-  last = last || {}; const keys = mrTabsFor(role).map(x => x[0]), cur = keys.indexOf(tab) >= 0 ? tab : keys[0], gk = mrGroupOf(cur), groups = [];
-  MR_NAV.forEach(g => { if (g[3] && role !== 'admin') return; const lv = g[2].map(l => l[0]); groups.push({ key: g[0], label: g[1], on: g[0] === gk, tab: g[0] === gk ? cur : lv.indexOf(last[g[0]]) >= 0 ? last[g[0]] : lv[0] }); });
-  const grp = MR_NAV.find(g => g[0] === gk);
-  return { tab: cur, group: gk, label: grp ? grp[1] : '', groups: groups, leaves: grp && grp[2].length > 1 ? grp[2].map(l => ({ key: l[0], label: l[1], on: l[0] === cur })) : [] };
-}
-function mrNavHtml(nav) {
-  const lv = nav.leaves.length;
-  return '<div class="tabs" id="mrTabs" role="tablist" aria-label="Market Research" style="margin:0 0 ' + (lv ? 8 : 16) + 'px">' + nav.groups.map(g => '<button class="tab' + (g.on ? ' on' : '') + '" role="tab" aria-selected="' + g.on + '" data-g="' + esc(g.key) + '" data-t="' + esc(g.tab) + '">' + esc(g.label) + '</button>').join('') + '</div>' +
-    (lv ? '<div class="tabs mr-sub" id="mrSub" role="tablist" aria-label="' + esc(nav.label) + '" style="margin:0 0 16px">' + nav.leaves.map(l => '<button class="tab' + (l.on ? ' on' : '') + '" role="tab" aria-selected="' + l.on + '" data-t="' + esc(l.key) + '">' + esc(l.label) + '</button>').join('') + '</div>' : '');
 }
 
 /* ---- the top bar: places, service chips, vehicle classes ---- */
@@ -9438,12 +9484,12 @@ function mrSearchFiltersHtml(f, s) {
 }
 
 /* ---- a card ---- */
-function mrSearchAiButton(pi, group, label, cls, title) { return '<button type="button" class="btn ' + (cls || 'sm') + '" data-ai="' + esc(pi + ':' + group) + '" title="' + esc(title || 'Opens the AI finder with these places and roles; nothing is searched until you press Find there') + '">' + esc(label || 'Find providers with AI') + '</button>'; }
+function mrSearchAiButton(pi, group, label, cls, title) { return '<button type="button" class="btn ' + (cls || 'sm') + '" data-ai="' + esc(pi + ':' + group) + '" title="' + esc(title || 'Opens AI search with these places and roles; nothing is searched until you press Find there') + '">' + esc(label || 'Find providers with AI') + '</button>'; }
 /* the AI button of the top bar, next to Search: always there (before any place is picked, while a search runs, after an error). With no place it opens the finder with its own place box. data = the answer in hand
    when it is about the places picked now (else null): then the free count of what the app already lists sits beside the button */
 function mrSearchAiBarHtml(data, s) {
   const has = (s.places || []).length > 0, pf = data && has ? mrSearchPreflight(data.places, s.group) : null;
-  return mrSearchAiButton('all', 'sel', 'Find providers with AI', 'mr-aibtn', has ? 'Opens the AI finder with these places and roles; nothing is searched until you press Find there' : 'Opens the AI finder: add the places there. Nothing is searched until you press Find') + (pf ? ' <span class="hint" title="' + esc(pf.title) + '">' + esc(pf.text) + '</span>' : '');
+  return mrSearchAiButton('all', 'sel', 'Find providers with AI', 'mr-aibtn', has ? 'Opens AI search with these places and roles; nothing is searched until you press Find there' : 'Opens AI search: add the places there. Nothing is searched until you press Find') + (pf ? ' <span class="hint" title="' + esc(pf.title) + '">' + esc(pf.text) + '</span>' : '');
 }
 function mrSearchCardHtml(c, o) {
   o = o || {}; const m = c.market, k = c.contracts, uid = String(o.uid == null ? '0' : o.uid), did = 'mrSd' + uid, open = !!o.open, pf = mrSearchPreflight(o.place ? [o.place] : [], c.group), pi = o.pi == null ? 0 : o.pi;
@@ -9580,14 +9626,14 @@ function mrSearchPlaceHtml(data, s, pv) {
   if (!p.found) {
     const hint = p.hint ? '<h4 class="mr-near-h">' + esc(mrNearbyTitle(p.hint.country, p.hint.ports, p.hint.fallback)) + '</h4><div class="mr-pop">' + p.hint.ports.map((x, k) => '<button type="button" data-np="' + pi + '.' + k + '" title="' + esc('Add ' + x.port + ' to the search') + '">' + esc(x.port) + ' <span class="muted">· ' + esc(x.country || '') + (x.rates ? ' · ' + mrThousands(x.rates) + ' rates' : '') + '</span></button>').join('') + '</div>' : '';
     const dym = mrSearchDidYouMean(p);   // the catalogue has a port of that name: say which, instead of "not in the catalogue"
-    return '<section class="mr-sp" aria-label="' + esc(name) + '">' + head + '<div class="card mr-s-empty" role="status"><b>' + esc(name) + ' has no prices in the benchmark.</b><div class="hint" style="margin-top:6px">' + esc((dym ? 'Did you mean ' + dym.port + (dym.country ? ' · ' + dym.country : '') + '? Pick it below to search it. ' : 'It is not in the catalogue, so there is nothing to compare. ') + (ctWords ? 'NetSuite has ' + ctWords + ' here (Partners > Contracts). ' : '') + mrSearchPreflight([p], s.group).text + '.') + '</div><div style="margin-top:10px">' + mrSearchAiButton(pi, 'sel', 'Find providers with AI') + (ctWords ? ' ' + ctBtn : '') + '</div>' + hint + '</div></section>';
+    return '<section class="mr-sp" aria-label="' + esc(name) + '">' + head + '<div class="card mr-s-empty" role="status"><b>' + esc(name) + ' has no prices in the benchmark.</b><div class="hint" style="margin-top:6px">' + esc((dym ? 'Did you mean ' + dym.port + (dym.country ? ' · ' + dym.country : '') + '? Pick it below to search it. ' : 'It is not in the catalogue, so there is nothing to compare. ') + (ctWords ? 'NetSuite has ' + ctWords + ' here (the Contracts module). ' : '') + mrSearchPreflight([p], s.group).text + '.') + '</div><div style="margin-top:10px">' + mrSearchAiButton(pi, 'sel', 'Find providers with AI') + (ctWords ? ' ' + ctBtn : '') + '</div>' + hint + '</div></section>';
   }
   const notes = [];
   if (asked && mrNorm(asked) !== mrNorm(name)) notes.push('Shown for “' + asked + '” (the benchmark calls it ' + name + ').');
   if (p.other_countries.length) notes.push('There is also a place with this name in ' + p.other_countries.join(', ') + '. Add the country (for example “' + name + ', ' + p.other_countries[0] + '”) to look at that one.');
   if (p.capped) notes.push('Only the 60 most populated cards are shown.');
   const oc = p.coverage.other_contracts, q = String(s.q || '').trim(), nothing = !pv.shown && !pv.base && !pv.groupBase, ctEmpty = nothing && oc > 0 && s.group === 'all' && !q;   // ctEmpty: the empty state itself says what NetSuite has, so the note is not repeated
-  if (oc && !ctEmpty) notes.push(mrThousands(oc) + ' other contracted service' + (oc === 1 ? '' : 's') + ' (tickets, tours, fees...) in Partners > Contracts.');
+  if (oc && !ctEmpty) notes.push(mrThousands(oc) + ' other contracted service' + (oc === 1 ? '' : 's') + ' (tickets, tours, fees...) in the Contracts module.');
   const notesHtml = notes.length ? '<p class="mr-note mr-sp-n">' + esc(notes.join(' ')) + (oc && !ctEmpty ? ' ' + ctBtn : '') + '</p>' : '';
   let body = '';
   if (pv.shown) body = pv.groups.map(g => (pv.groups.length > 1 ? '<h4 class="mr-sg">' + esc(MR_SEARCH_GNAME[g.group]) + ' <small>' + g.cards.length + '</small></h4>' : '') + g.cards.map(c => mrSearchCardAt(data, s, pi, c.ci)).join('')).join('');
@@ -9596,7 +9642,7 @@ function mrSearchPlaceHtml(data, s, pv) {
     const cl = MR_SEARCH_CLASSES.find(x => x[0] === s.cls), n = pv.groupBase;
     body = '<div class="card empty mr-s-empty" role="status"><b>' + esc((cl ? cl[2].replace(/ at these places\.$/, () => ' at ' + name + '.') : 'No offers of this class at ' + name + '.') + ' ' + n + ' other transfer and vehicle card' + (n === 1 ? '' : 's') + ' here.') + '</b><div style="margin-top:10px"><button type="button" class="btn sm" data-c="all">Show all vehicle classes</button></div></div>';
   }
-  else body = mrSearchEmptyHtml(p, pi, s.group, q ? 'Nothing at ' + name + ' matches “' + q + '”.' : s.group === 'all' ? (oc > 0 ? 'No market rates or contract lines for transfers, vehicles, guides or staff at ' + name + '; ' + mrThousands(oc) + ' other contracted service' + (oc === 1 ? ' is' : 's are') + ' in Partners > Contracts.' : name + ' has no market rates or contract lines yet.') : '', ctEmpty ? ' ' + ctBtn : '');
+  else body = mrSearchEmptyHtml(p, pi, s.group, q ? 'Nothing at ' + name + ' matches “' + q + '”.' : s.group === 'all' ? (oc > 0 ? 'No market rates or contract lines for transfers, vehicles, guides or staff at ' + name + '; ' + mrThousands(oc) + ' other contracted service' + (oc === 1 ? ' is' : 's are') + ' in the Contracts module.' : name + ' has no market rates or contract lines yet.') : '', ctEmpty ? ' ' + ctBtn : '');
   const segHtml = s.group === 'all' || s.group === 'vehicle' ? mrSegCoverageHtml(p.coverage.segments) : '';   // the transport prices of the place by segment, zeros flagged (not on the guide and staff views)
   return '<section class="mr-sp" aria-label="' + esc(name) + '">' + head + notesHtml + segHtml + body + '</section>';
 }
@@ -9682,14 +9728,54 @@ function mrSearchListedHtml(cs, cardGroup) {
 
 /* ====================== page code ====================== */
 function isProcRole() { return S.role === 'procurement'; }
-/* sidebar: a procurement user sees only Market Research (and Sign out); HR sees only the HR tools (no Market Research, Settings or Team); an admin sees everything */
+/* the left menu. It is built once from MR_SIDE: the old single "Market Research" and "Outreach" buttons give way to one button per page, each group under a heading of its own; the buttons of the older pages are kept and moved into place.
+   Then it is shown for the role: a procurement user sees the Market Research pages and the Manual; HR sees the HR tools, the Outreach pages and the Manual (no Market Research, Settings or Team); an admin sees everything. */
+const MR_ICONS = {
+  'mr:search': '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', 'mr:map': '<path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>', 'mr:benchmark': '<path d="M3 20h18M6 16v-5M10 16V7M14 16v-8M18 16v-3"/>',
+  'mr:compare': '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>', 'mr:suppliers': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 4.5a3.5 3.5 0 010 7M18 14.5a6.5 6.5 0 013.5 5.5"/>',
+  'mr:ai': '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>', 'mr:contracts': '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
+  'mr:quotes': '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>', 'mr:signups': '<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>', 'mr:data': '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+  'ou:today': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/>', 'ou:sequences': '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5M3 17.5l9 5 9-5"/>',
+  'ou:enrolled': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M17 11l2 2 3-4"/>', 'ou:settings': '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  manual: '<path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5z"/><path d="M4 20.5A2.5 2.5 0 006.5 18H20v3H6.5A2.5 2.5 0 014 20.5z"/>'
+};
+function mrSideBuild() {
+  const nav = $('#admTabs'); if (!nav || nav.getAttribute('data-mod') === '1') return;
+  const byKey = {}; $$('.tab', nav).forEach(b => { byKey[b.dataset.tab] = b; });
+  const out = []; let sec = '';
+  MR_SIDE.forEach(x => {
+    if (x[2] !== sec) { sec = x[2]; if (sec !== 'Workspace') { const h = document.createElement('div'); h.className = 'cap'; h.setAttribute('data-cap', sec); h.textContent = sec; out.push(h); } }   // the first group sits under the "Workspace" heading that is already above the menu
+    let b = byKey[x[0]];
+    if (!b) { b = document.createElement('button'); b.className = 'tab'; b.setAttribute('data-tab', x[0]); b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (MR_ICONS[x[0]] || '') + '</svg><span class="lbl">' + esc(x[1]) + '</span>'; }
+    b.setAttribute('data-sec', x[2]); out.push(b);
+  });
+  nav.innerHTML = ''; out.forEach(n => nav.appendChild(n)); nav.setAttribute('data-mod', '1');
+}
 function mrShell() {
   if (ADM.mrUser !== S.username) { ADM.mr = null; ADM.vend = null; ADM.mrUser = S.username; }   // never show one person's loaded data to the next sign-in
+  mrSideBuild();
   const tabs = $$('#admTabs .tab'), keys = tabs.map(b => b.dataset.tab), adminOnly = tabs.filter(b => b.hasAttribute('data-admin-only')).map(b => b.dataset.tab), vis = mrVisibleTabs(S.role, keys, adminOnly);
   tabs.forEach(b => b.classList.toggle('hidden', vis.indexOf(b.dataset.tab) < 0));
+  $$('#admTabs [data-cap]').forEach(h => { const sec = h.getAttribute('data-cap'); h.classList.toggle('hidden', !tabs.some(b => b.getAttribute('data-sec') === sec && vis.indexOf(b.dataset.tab) >= 0)); });   // a heading with no module under it for this role is not shown
+  const wk = $('.side > .cap'); if (wk) wk.classList.toggle('hidden', !tabs.some(b => b.getAttribute('data-sec') === 'Workspace' && vis.indexOf(b.dataset.tab) >= 0));   // the "Workspace" heading above the menu (the HR pages) goes too, for a role that has none of them
   const proc = isProcRole(), pw = $('#admPw'); if (pw) { pw.classList.toggle('hidden', false); if (proc) pw.onclick = mrMyPassword; }   // procurement changes its own password too (its own API: the HR / admin dialog calls api_adminChangePassword, which is staff_ only); runs after hiringShell, so it wins
   const sb = $('.sbrand span:last-child'); if (sb) sb.textContent = proc ? 'Procurement' : 'Assessment admin';
   ADM.tab = mrClampTab(S.role, ADM.tab);   // a saved tab the role may not open (e.g. Market Research for HR) lands on the role's start page
+  mrSideSync();   // "Sequences (draft)" of the person before never stays in the menu of the next sign-in
+}
+/* a click on a module of the menu: the Market Research and Outreach modules point the state of their page at the page asked for and return the tab that draws it ('market' / 'outreach'); any other key goes as it is
+   (renderAdmin sends a role to its start page when it may not open it) */
+function mrSideTab(key) {
+  key = String(key == null ? '' : key); const m = /^(mr|ou):([a-z]+)$/.exec(key);
+  if (!m || !mrIsModule(key) || !mrTabAllowed(S.role, key)) return key;
+  if (m[1] === 'mr') { mrState().tab = m[2]; return 'market'; }
+  ouState().sub = m[2]; return 'outreach';
+}
+/* the module that is open is the one lit in the menu (renderAdmin lights the button whose key is the tab: for the pages made of several modules this does it from their own state); Sequences shows when there is a draft */
+function mrSideSync() {
+  const open = mrSideOpen(ADM.tab, ADM.tab === 'market' ? mrState().tab : '', ADM.tab === 'outreach' ? ouState().sub : '');
+  $$('#admTabs .tab').forEach(b => { const on = b.dataset.tab === open; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const sq = $('#admTabs [data-tab="ou:sequences"] .lbl'); if (sq) { const o = typeof ouState === 'function' ? ouState() : null; sq.textContent = 'Sequences' + (o && o.ed && o.ed.dirty ? ' (draft)' : ''); }
 }
 /* procurement: "Password" in the sidebar (the HR / admin dialog calls a staff_ API that refuses this role) */
 async function mrMyPassword() {
@@ -9701,7 +9787,7 @@ async function mrMyPassword() {
 }
 function mrState() { return ADM.mr || (ADM.mr = { tab: 'search', run: 0, ports: null, portsInfo: null, port: null, cap: '', bench: null, benchSeq: 0, services: null, cmpKey: '', cmpCache: {}, sup: { port: null, category: '', group: '', status: '', source: '', contract: '', q: '', offset: 0, limit: 100 }, qp: null, ro: null, timer: 0 }); }
 /* the AI finder state lives with the page state (ADM.mr), so results survive a tab change; a call still running when the page is redrawn is cancelled (guard) */
-function mrAiState(st) { return st.ai || (st.ai = { open: false, places: [], roles: ['guide'], customRoles: [], lang: [], minSeats: '', engine: '', prog: null, busy: false, err: '', res: null, resFor: null, remaining: null, added: {}, adding: {}, cov: null, covSig: '', covSeq: 0, covStale: false, showKnown: false, dismissed: {}, dismissing: {}, guard: mrAiLatest() }); }
+function mrAiState(st) { return st.ai || (st.ai = { open: false, places: [], roles: ['guide'], customRoles: [], lang: [], minSeats: '', engine: '', prog: null, busy: false, err: '', res: null, resFor: null, remaining: null, added: {}, adding: {}, cov: null, covSig: '', covSeq: 0, covStale: false, covAt: 0, leftTimer: 0, showKnown: false, dismissed: {}, dismissing: {}, guard: mrAiLatest() }); }
 const MR_STOP = { mrStop: true };
 /* every call: the session token first; a lost session ends the page work quietly (callers ignore MR_STOP) */
 async function mrApi(name, ...args) {
@@ -9787,15 +9873,12 @@ async function renderMarket(body, live = () => true) {
   if (st.ro) { try { st.ro.disconnect(); } catch (e) { /* nothing to stop */ } st.ro = null; }
   clearTimeout(st.timer);
   const tabs = mrTabsFor(S.role); if (!tabs.some(t => t[0] === st.tab)) st.tab = tabs[0][0];
-  const navLast = st.navLast || (st.navLast = {}), nav = mrNavFor(S.role, st.tab, navLast); navLast[nav.group] = st.tab;   // two rows: the group, then the leaves of that group; st.tab is always the leaf
-  const ae = document.activeElement, bar = ae && ae.closest ? ae.closest('#mrTabs, #mrSub') : null, keepTab = bar && ae.dataset ? { bar: bar.id, t: ae.dataset.t } : null;   // the tab bars are rebuilt: give the focus back to the same tab
-  body.innerHTML = phead('Market Research', 'Find providers for each cruise port, contact them and compare their rates with the benchmark.', '') + mrNavHtml(nav) + '<div id="mrBox"></div>';
-  const goTab = e => { const b = e.target.closest('[data-t]'); if (!b || b.dataset.t === st.tab) return; st.tab = b.dataset.t; renderMarket(body, live); };
-  $('#mrTabs', body).onclick = goTab; { const sub = $('#mrSub', body); if (sub) sub.onclick = goTab; }
-  if (keepTab) { const kb = $('#' + keepTab.bar + ' [data-t="' + keepTab.t + '"]', body) || $('#mrTabs .on', body); if (kb && kb.focus) kb.focus(); }
+  mrSideSync();   // the module of the menu that is open is lit, also when a page sends the person to another one (st.tab = 'x'; renderMarket(...))
+  const pg = MR_PAGES[st.tab] || MR_PAGES.search;
+  body.innerHTML = phead(pg[0], pg[1], '') + '<div id="mrBox"></div>';
   const ctx = { body, box: $('#mrBox', body), alive, st, live };
   try {
-    if (st.tab === 'search') await mrTabSearch(ctx); else if (st.tab === 'compare') await mrTabSideBySide(ctx); else if (st.tab === 'suppliers') await mrTabSuppliers(ctx); else if (st.tab === 'contracts') await mrTabContracts(ctx); else if (st.tab === 'quotes') await mrTabQuotes(ctx); else if (st.tab === 'map') await mrTabMap(ctx);else if (st.tab === 'signups') await mrTabSignups(ctx); else if (st.tab === 'data' && isAdminRole()) await mrTabData(ctx); else await mrTabBenchmark(ctx);
+    if (st.tab === 'search') await mrTabSearch(ctx); else if (st.tab === 'compare') await mrTabSideBySide(ctx); else if (st.tab === 'suppliers') await mrTabSuppliers(ctx); else if (st.tab === 'ai') await mrTabAi(ctx); else if (st.tab === 'contracts') await mrTabContracts(ctx); else if (st.tab === 'quotes') await mrTabQuotes(ctx); else if (st.tab === 'map') await mrTabMap(ctx);else if (st.tab === 'signups') await mrTabSignups(ctx); else if (st.tab === 'data' && isAdminRole()) await mrTabData(ctx); else await mrTabBenchmark(ctx);
   } catch (e) { const m = mrMsg(e); if (m && alive()) ctx.box.innerHTML = mrErr(m); }
 }
 
@@ -9807,7 +9890,7 @@ const mrSearchState = st => st.search || (st.search = mrSearchNew());
 async function mrTabSearch(ctx) {
   const { box, alive, st } = ctx, s = mrSearchState(st);
   box.innerHTML = mrSpin('Loading ports…'); await mrLoadPorts(st); if (!alive()) return;
-  if (!st.ports.length) { box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in the <b>Data</b> tab to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>'; return; }
+  if (!st.ports.length) { box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in <b>Data</b> (Market Research menu) to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>'; return; }
   box.innerHTML = '<div class="card mr-s-top"><div class="mr-s-row"><span class="mr-s-lbl" id="mrSlW">Where</span><div class="mr-s-where" role="group" aria-labelledby="mrSlW"><div class="mr-s-pl" id="mrSPl" role="list" aria-label="Places to search"></div>' +
     mrComboHtml('mrSAdd', 'Add a port or city (or paste a list)…', 'Add a place to the search', '') + '<button type="button" class="btn primary" id="mrSGo" title="Search again: refreshes the figures">Search</button><span class="mr-s-ai" id="mrSAi"></span><span class="hint" id="mrSCnt"></span></div></div>' +
     '<div class="mr-s-row"><span class="mr-s-lbl" id="mrSlS">Service</span><div class="mr-capbar mr-s-chips" id="mrSGrp" role="group" aria-labelledby="mrSlS"></div>' +
@@ -9907,10 +9990,10 @@ async function mrTabSearch(ctx) {
   const openSuppliers = (places, group, openAi) => {
     places = places.filter(Boolean); if (!places.length && !openAi) return; const had = !!st.ai, ai = openAi ? mrAiState(st) : null;   // the finder state is only made when the finder is opened
     if (ai && ai.busy) return toast('An AI search is still running: wait for its answer first.', 5000);
-    if (ai && !places.length) { if (!had) ai.roles = mrSearchAiRoles(group); ai.open = true; st.tab = 'suppliers'; renderMarket(ctx.body, ctx.live); return; }   // no place picked: only the panel opens. A paid answer, the places and roles of the finder, its error and the filters of the list are not touched (nothing was asked that could replace them); a finder never used before starts with the roles of the service chip
-    const f = st.sup; f.port = places.length === 1 ? places[0] : null; f.offset = 0; f.category = ''; f.group = MR_SEARCH_ORDER.indexOf(group) >= 0 ? group : ''; f.status = ''; f.source = ''; f.contract = ''; f.q = '';
+    if (ai && !places.length) { if (!had) ai.roles = mrSearchAiRoles(group); ai.open = true; st.tab = 'ai'; renderMarket(ctx.body, ctx.live); return; }   // no place picked: only the panel opens. A paid answer, the places and roles of the finder, its error and the filters of the list are not touched (nothing was asked that could replace them); a finder never used before starts with the roles of the service chip
+    const f = st.sup; if (!ai) { f.port = places.length === 1 ? places[0] : null; f.offset = 0; f.category = ''; f.group = MR_SEARCH_ORDER.indexOf(group) >= 0 ? group : ''; f.status = ''; f.source = ''; f.contract = ''; f.q = ''; }   // the list: one place, or no place filter at all when there are several
     if (ai) { const pl = places.slice(0, MR_AI_PLACE_MAX), roles = mrSearchAiRoles(group), same = mrSearchSameAsk(ai.resFor, pl, roles, st.ports); ai.open = true; ai.places = pl; ai.roles = roles; ai.guard.cancel(); ai.busy = false; ai.err = ''; if (!same) ai.res = null; }   // the answer held was paid for: it is dropped only when it is about other places or roles
-    st.tab = 'suppliers'; renderMarket(ctx.body, ctx.live);
+    st.tab = ai ? 'ai' : 'suppliers'; renderMarket(ctx.body, ctx.live);
   };
   const openContracts = (id, pi) => {   // the Contracts tab, any status: the vendor when the card has just one, else the place (the card's, or the one of the place-level button)
     const f = mrCtState(st), c = id ? findCard(id) : null, pe = c ? c.place : pi !== undefined && s.data ? s.data.places[+pi] : null; let q = '';
@@ -9971,7 +10054,7 @@ async function mrTabBenchmark(ctx) {
   box.innerHTML = mrSpin('Loading ports…'); await mrLoadPorts(st); if (!alive()) return;
   const c = (st.portsInfo && st.portsInfo.counts) || {};
   if (!st.ports.length) {
-    box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in the <b>Data</b> tab to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>';
+    box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in <b>Data</b> (Market Research menu) to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>';
     return;
   }
   box.innerHTML = '<div class="toolbar mr-bar">' + mrComboHtml('mrPort', 'Type any port, city or place…', 'Port or place', st.port ? mrPortLabel(st.port) : '') +
@@ -10013,7 +10096,7 @@ function mrDrawBench(ctx, host, p, b) {
     const P0 = (b && b.port) || p, name = p.custom ? mrPortLabel(p) : (P0.port || mrPortLabel(p));
     host.innerHTML = (b && b.stale ? mrStaleHtml() : '') + (b && b.found ? mrStripHtml(P0, p) : '') + mrNoDataHtml(name, P0.country || p.country || '');
     host.onclick = e => {
-      if (e.target.closest('#mrFindSup')) { const ai = mrAiState(st); if (ai.busy) return toast('An AI search is still running: wait for its answer first.', 5000); ai.open = true; ai.places = [p]; ai.guard.cancel(); ai.busy = false; ai.res = null; ai.err = ''; st.sup.port = p; st.sup.offset = 0; st.tab = 'suppliers'; renderMarket(ctx.body, ctx.live); return; }
+      if (e.target.closest('#mrFindSup')) { const ai = mrAiState(st); if (ai.busy) return toast('An AI search is still running: wait for its answer first.', 5000); ai.open = true; ai.places = [p]; ai.guard.cancel(); ai.busy = false; ai.res = null; ai.err = ''; st.tab = 'ai'; renderMarket(ctx.body, ctx.live); return; }
       const np = e.target.closest('[data-np]'), x = np && (st.near || [])[+np.dataset.np]; if (!x) return;
       st.port = st.ports.find(q => mrSamePort(q.port, x.port) && (!x.country || mrSamePort(q.country, x.country))) || st.ports.find(q => mrSamePort(q.port, x.port)) || { port: x.port, city: x.city || x.port, country: x.country, type: x.type, navieras: x.navieras };
       renderMarket(ctx.body, ctx.live);
@@ -10071,7 +10154,7 @@ const mrSbsState = st => st.sbs || (st.sbs = { ports: [], cap: '', every: false,
 async function mrTabSideBySide(ctx) {
   const { box, alive, st } = ctx;
   box.innerHTML = mrSpin('Loading ports…'); await mrLoadPorts(st); if (!alive()) return;
-  if (!st.ports.length) { box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in the <b>Data</b> tab to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>'; return; }
+  if (!st.ports.length) { box.innerHTML = '<div class="card"><h3>No benchmark data yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in <b>Data</b> (Market Research menu) to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>'; return; }
   const sb = mrSbsState(st), ver = (st.portsInfo && st.portsInfo.updated_ms) || 0; if (sb.ver !== ver) { sb.cache = {}; sb.ver = ver; }
   box.innerHTML = '<div class="toolbar mr-bar">' + mrComboHtml('mrSbsAdd', 'Add a port or place to compare…', 'Add a port to compare', '') + mrCapSelect('mrSbsCap', sb.cap) +
     '<label class="mr-chk" style="margin:0;align-items:center"><input type="checkbox" id="mrSbsEvery"' + (sb.every ? ' checked' : '') + '> <span>Only services every port has</span></label>' +
@@ -10202,11 +10285,11 @@ async function mrExportBench(ctx, p, P, b, list, nAll) {
     const [samples, sup, quotes] = await Promise.all([
       opt('individual rates', () => mrSamplesAll(mrApi, port, few ? list : null, { all: !few, band: b && b.cap, onPage: n => bo.set('Reading the individual rates… ' + mrThousands(n)) })),
       opt('suppliers', () => mrSuppliersAll(mrApi, { port: port.port, country: port.country }, MR_XLSX_SUP_CAP)),
-      opt('quotes', async () => { const r = await mrApi('api_mrQuotes', { port: port.port, country: port.country }); return Array.isArray(r && r.rows) ? r.rows : []; })]);
+      opt('quotes', () => mrQuotesAll(mrApi, { port: port.port, country: port.country }))]);
     if (samples && !few && list.length < nAll) { const keys = new Set(list.map(mrSvcMatchKey)); samples.rows = samples.rows.filter(r => keys.has(mrSvcMatchKey(r))); }
     bo.close();
-    const out = xlsxDownload(xlsxFileName('benchmark ' + (port.port || 'port')), mrBenchSheets({ P: P, p: p, services: list, cap: b && b.cap, updated_ms: b && b.updated_ms, samples: samples, suppliers: sup && sup.rows, quotes: quotes }));
-    toast(mrXlsxMsg(out.sheets, { samples: samples, suppliers: sup, notes: notes }), 9000);
+    const out = xlsxDownload(xlsxFileName('benchmark ' + (port.port || 'port')), mrBenchSheets({ P: P, p: p, services: list, cap: b && b.cap, updated_ms: b && b.updated_ms, samples: samples, suppliers: sup && sup.rows, quotes: quotes && quotes.rows }));
+    toast(mrXlsxMsg(out.sheets, { samples: samples, suppliers: sup, quotes: quotes, notes: notes }), 9000);
   } catch (e) { bo.close(); mrFail(e); }
 }
 /* "Where the prices come from": one small call; nothing is shown when there are no individual rates (or the server does not know them yet) */
@@ -10278,7 +10361,7 @@ async function mrTabContracts(ctx) {
         '<td>' + esc(v.ports.slice(0, 3).join(', ')) + (v.ports.length > 3 ? ' <span class="hint">+' + (v.ports.length - 3) + '</span>' : '') + '</td><td>' + esc(v.categories.slice(0, 2).join(', ')) + '</td><td class="n">' + esc(mrThousands(v.lines)) + '</td>' +
         '<td>' + (v.suppliers.length ? v.suppliers.slice(0, 2).map(s => '<span title="' + esc(s.name + (s.port ? ' · ' + s.port : '')) + '">' + esc(s.name) + '</span> ' + mrStatChip(s.status)).join('<br>') + (v.suppliers.length > 2 ? '<br><span class="hint">…</span>' : '') : '<span class="muted">—</span>') + '</td>' +
         '<td><button type="button" class="btn sm" data-v="' + i + '" aria-label="Contract lines of ' + esc(v.name) + '">Rates</button></td></tr>').join('') + '</tbody></table></div>' :
-      '<div class="card empty">' + (lines ? 'No supplier matches these filters.' : isAdminRole() ? 'No contracts yet. Import <b>ERP_contratos.xlsx</b> in the <b>Data</b> tab.' : 'No contracts yet. An admin has to import the NetSuite contracts first (Market Research &gt; Data).') + '</div>';
+      '<div class="card empty">' + (lines ? 'No supplier matches these filters.' : isAdminRole() ? 'No contracts yet. Import <b>ERP_contratos.xlsx</b> in <b>Data</b> (Market Research menu).' : 'No contracts yet. An admin has to import the NetSuite contracts first (Market Research &gt; Data).') + '</div>';
     const pg = $('#mrCpg', box); pg.classList.toggle('hidden', total <= f.limit);
     pg.innerHTML = total <= f.limit ? '' : '<button type="button" class="btn sm" data-pg="-1"' + (f.offset <= 0 ? ' disabled' : '') + '>← Previous</button><span class="hint">' + mrThousands(f.offset + 1) + '–' + mrThousands(Math.min(total, f.offset + f.limit)) + ' of ' + mrThousands(total) + '</span><button type="button" class="btn sm" data-pg="1"' + (f.offset + f.limit >= total ? ' disabled' : '') + '>Next →</button>';
   };
@@ -10391,7 +10474,7 @@ async function mrTabSuppliers(ctx) {
     '<input type="text" id="mrSc" list="mrScL" placeholder="Category" aria-label="Category" value="' + esc(f.category) + '" style="width:150px" autocomplete="off"><datalist id="mrScL">' + MR_CATEGORIES.map(c => '<option value="' + esc(c[0]) + '" label="' + esc(c[1]) + '">').join('') + '</datalist>' +
     '<select id="mrSg" aria-label="Service group" title="The same groups as the count “already listed” of Search offers: transfers and vehicles (transport, car rental, transfer, driver), guide, staff" style="width:auto">' + MR_SUP_GROUPS.map(g => mrOpt(g[0], g[1], (f.group || '') === g[0])).join('') + '</select>' +
     '<select id="mrSs" aria-label="Status" style="width:auto"></select><select id="mrSsrc" aria-label="How it was added" title="Imported = tour operators of the shore-excursion listings (OTAs); Found by AI and Added by hand = direct providers" style="width:auto">' + mrSrcOptions(f.source) + '</select><select id="mrSct" aria-label="NetSuite contract" title="A supplier whose name is the name of a vendor under a NetSuite contract" style="width:auto"><option value="">Contract: any</option><option value="yes">With a NetSuite contract</option><option value="no">Without a contract</option></select><input type="search" id="mrSq" class="srt-q" placeholder="Search name, contact, notes…" aria-label="Search suppliers" value="' + esc(f.q) + '" autocomplete="off">' +
-    '<span class="sp"></span><span class="hint" id="mrSn"></span><button class="btn" id="mrSx" title="Excel file with every supplier of this filter">⬇ Export Excel</button><button class="btn" id="mrAi" aria-expanded="false">✨ Find with AI</button><button class="btn primary" id="mrNew">+ New supplier</button></div><div id="mrAiBox"></div><div id="mrSL"></div><div class="mr-pager hidden" id="mrPg"></div>';
+    '<span class="sp"></span><span class="hint" id="mrSn"></span><button class="btn" id="mrSx" title="Excel file with every supplier of this filter">⬇ Export Excel</button><button class="btn" id="mrGoAi" title="Opens AI search: the AI looks for new providers at the places you choose there">✨ Find with AI</button><button class="btn primary" id="mrNew">+ New supplier</button></div><div id="mrSL"></div><div class="mr-pager hidden" id="mrPg"></div>';
   if (typeof prqLinkInit === 'function') prqLinkInit(ctx);   // the "Provider sign-up link" box above the list (provider-queue-ui.part.js)
   const list = $('#mrSL', box); let rows = [], total = 0, seq = 0, counts = {}, trunc = false;
   const drawStatus = () => { $('#mrSs', box).innerHTML = mrOpt('', 'Any status', !f.status) + MR_STATUSES.map(s => mrOpt(s[0], s[1] + (counts[s[0]] != null ? ' (' + counts[s[0]] + ')' : ''), f.status === s[0])).join(''); };
@@ -10415,11 +10498,37 @@ async function mrTabSuppliers(ctx) {
   };
   const reload = () => { f.offset = 0; load(); };
 
-  /* ---- Find with AI: panel above the list ----
-     The state lives in A (ADM.mr.ai) and is NOT thrown away when the page is redrawn: an answer that was paid for is kept and shown whenever the Suppliers tab is open; only a
-     NEWER search or a change of port / kind / language drops an older one (guard). The handlers of an older page reach the page that is open now through A.draw / A.reload. */
+  mrComboBind(box, 'mrSp', Object.assign(mrComboFree(st), { onPick: p => { f.port = p; reload(); }, onClear: () => { if (f.port) { f.port = null; reload(); } }, current: () => f.port }));
+  $('#mrSc', box).onchange = e => { f.category = e.target.value.trim(); reload(); };
+  $('#mrSg', box).onchange = e => { f.group = e.target.value; reload(); };
+  $('#mrSs', box).onchange = e => { f.status = e.target.value; reload(); };
+  $('#mrSsrc', box).onchange = e => { f.source = e.target.value; reload(); };
+  $('#mrSct', box).value = f.contract || ''; $('#mrSct', box).onchange = e => { f.contract = e.target.value; reload(); };
+  $('#mrSq', box).oninput = e => { f.q = e.target.value.trim(); clearTimeout(st.timer); st.timer = setTimeout(() => { if (alive()) reload(); }, 300); };
+  box.onclick = e => {
+    if (e.target.closest('#mrSx')) return mrExportSuppliers(f);
+    if (e.target.closest('#mrGoAi')) { const A = mrAiState(st); if (!A.busy && !A.places.length && f.port) A.places = [f.port]; A.open = true; st.tab = 'ai'; renderMarket(ctx.body, ctx.live); return; }   // the AI has its own page; the place of the list goes along when the AI has none yet
+    if (e.target.closest('#mrNew')) return mrSupplierModal(ctx, { port: f.port ? (f.port.port || '') : '', country: f.port ? (f.port.country || '') : '', category: mrCatCanon(f.category) }, load);
+    if (e.target.closest('#mrPrev')) { f.offset = Math.max(0, f.offset - f.limit); return load(); }
+    if (e.target.closest('#mrNext')) { f.offset += f.limit; return load(); }
+    const tr = e.target.closest('tr[data-k]'); if (tr && rows[+tr.dataset.k]) mrSupplierModal(ctx, rows[+tr.dataset.k], load);
+  };
+  box.onkeydown = e => { if (e.key !== 'Enter' && e.key !== ' ') return; const tr = e.target.closest ? e.target.closest('tr[data-k]') : null; if (!tr || e.target !== tr || !rows[+tr.dataset.k]) return; e.preventDefault(); mrSupplierModal(ctx, rows[+tr.dataset.k], load); };   // a supplier row opens with the keyboard too
+  drawStatus(); load();
+}
+
+/* ===================== AI search ===================== */
+/* A page of its own (it used to be a panel above the list of suppliers, which was confusing: two place boxes on one page). The AI looks for providers at the places and roles chosen here; what the person adds goes to Suppliers. */
+async function mrTabAi(ctx) {
+  const { box, alive, st } = ctx;
+  box.innerHTML = mrSpin('Loading…'); await mrLoadPorts(st); if (!alive()) return;
+  box.innerHTML = '<div class="toolbar mr-bar"><span class="sp"></span><button class="btn" id="mrAiSup" title="The suppliers saved in the app">Open Suppliers</button></div><div id="mrAiBox"></div>';
+  /* ---- the AI search ----
+     The state lives in A (ADM.mr.ai) and is NOT thrown away when the page is redrawn or left: an answer that was paid for is kept and shown whenever AI search is open; only a
+     NEWER search or a change of place / role / language drops an older one (guard). The handlers of an older page reach the page that is open now through A.draw. */
   const A = mrAiState(st), aiBox = $('#mrAiBox', box);
-  A.draw = () => { if (aiBox.isConnected) aiDrawRes(); }; A.reload = () => { if (aiBox.isConnected && alive()) load(); };
+  const MR_AI_LEFT_EVERY = 60000;   // ms: how old the "AI searches left" figure may be when AI search opens, and how often it is read again while the lack of searches keeps Find off (the hour passes, the day changes: a 0 must not stay for ever)
+  A.draw = () => { if (aiBox.isConnected) aiDrawRes(); }; A.reload = () => { /* the list of suppliers is another page: what was added is there when it is opened */ };
   const aiKey = k => A.res && A.res.candidates.find(c => String(c._k) === String(k));
   const aiFocus = () => {   // which card control has the keyboard focus (a redraw replaces it)
     const a = document.activeElement; if (!a || !aiBox.contains(a) || !a.getAttribute) return null;
@@ -10428,12 +10537,15 @@ async function mrTabSuppliers(ctx) {
   const aiLeft = () => mrAiLeft(A, ADM.cfg && ADM.cfg.search, st.portsInfo && st.portsInfo.ai_left);
   const aiDrawCost = () => {   // "N searches needed · M left today", and the Find button off when the day cannot pay for it
     const c = mrAiCostFor(mrAiNeedNow(A.cov, A.places, st.ports, 'auto'), aiLeft(), mrAiEnginePer(st.portsInfo, A.engine)), h = $('#mrAiCostBox', aiBox); if (h) h.innerHTML = mrAiCostHtml(c);   // Find = mode auto: the places searched before are free, and when every one is, Find has nothing to do (the earlier results are one click away)
-    const b = $('#mrAiGo', aiBox); if (b) b.disabled = A.busy || c.block || c.free === true; return c;
+    const b = $('#mrAiGo', aiBox); if (b) b.disabled = A.busy || c.block || c.free === true;
+    clearTimeout(A.leftTimer); A.leftTimer = 0;
+    if (c.block && !A.busy) A.leftTimer = setTimeout(() => { A.leftTimer = 0; if (!alive() || !aiBox.isConnected) return; A.covStale = true; aiCovLoad(false); }, MR_AI_LEFT_EVERY);   // Find is off for lack of searches: ask again in a minute (the free coverage call also says how many are left now)
+    return c;
   };
   const aiDrawRes = () => {
     const keep = aiFocus(), h = $('#mrAiRes', aiBox); if (h) h.innerHTML = mrAiResultsHtml(A);
     const b = $('#mrAiGo', aiBox); if (b) b.innerHTML = A.busy ? '<span class="spin"></span> Searching…' : 'Find'; aiDrawCost();
-    const fs = $('#mrAiFs', aiBox); if (fs) fs.disabled = A.busy; const sp = $('#mrSp', box); if (sp) sp.disabled = A.busy;   // while a paid search runs the places, roles and languages (and the place filter) are locked: a change would throw the paid answer away and the next click would pay again
+    const fs = $('#mrAiFs', aiBox); if (fs) fs.disabled = A.busy;   // while a paid search runs the places, roles and languages are locked: a change would throw the paid answer away and the next click would pay again
     if (keep) { const n = [$(keep.sel, aiBox), $('[data-ai-open="' + keep.k + '"]', aiBox), $('[data-ck="' + keep.k + '"]', aiBox)].find(x => x && !x.disabled); if (n && n.focus) n.focus(); }   // keyboard users stay on the same card
     aiCovLoad(false);
   };
@@ -10441,26 +10553,25 @@ async function mrTabSuppliers(ctx) {
      a moment after the last change; a failure only hides the lines (the server still decides what a search pays for). */
   let covTimer = 0;
   const aiDrawCov = () => { const h = $('#mrAiCov', aiBox); if (h) h.innerHTML = mrAiCovHtml(A.cov, A.places, st.ports, { per: mrAiEnginePer(st.portsInfo, A.engine), left: aiLeft(), busy: A.busy }); aiDrawCost(); };
+  const aiFreshLeft = r => { const you = mrAiNum(r.remaining_you); if (you === null) return; if (st.portsInfo) st.portsInfo.ai_left = you; mrAiNoteLeft(A, r); };   // the free answer also says how many AI searches this person can start NOW: it replaces the figure read when the page opened (api_mrPorts, once per session) and the one of the last paid answer
   const aiCovLoad = now => {   // now: something was just searched or marked: the lines are stale and asked for at once
-    if (!A.open || !aiBox.isConnected) return; const chk = mrAiRequest({ places: A.places, roles: A.roles, catalog: st.ports }); clearTimeout(covTimer); if (now) A.covStale = true;
+    if (now) A.covStale = true;   // also when this page is gone (a search that ends while the person is on another page): the page drawn next must ask again
+    if (!A.open || !aiBox.isConnected) return; const chk = mrAiRequest({ places: A.places, roles: A.roles, catalog: st.ports }); clearTimeout(covTimer);
     if (!chk.req) { A.covStale = false; if (A.cov) { A.cov = null; A.covSig = ''; aiDrawCov(); } return; }
     const sig = JSON.stringify([chk.req.places, chk.req.roles]); if (sig === A.covSig && !A.covStale) return;
     covTimer = setTimeout(async () => {
       const my = ++A.covSeq; let r = null; try { r = await mrApi('api_mrAiCoverage', { places: chk.req.places, roles: chk.req.roles }); } catch (x) { r = null; }
-      if (!alive() || my !== A.covSeq) return; A.covStale = false; A.cov = r ? mrAiCovClean(r) : null; A.covSig = sig; aiDrawCov();   // a failure is remembered for this choice too: it is not asked again until the places or roles change
+      if (!alive() || my !== A.covSeq) return; A.covStale = false; A.cov = r ? mrAiCovClean(r) : null; A.covSig = sig; A.covAt = Date.now(); if (r) aiFreshLeft(r); aiDrawCov();   // a failure is remembered for this choice too: it is not asked again until the places or roles change
     }, A.covStale ? 0 : 350);
   };
   /* a change of the places, roles or languages makes an older ANSWER stale; a search still running is never cancelled (it is paid for): the fields are locked until it ends */
   const aiChanged = () => { if (A.busy) return; A.guard.cancel(); aiDrawRes(); };
-  const aiPlacesDraw = () => { const w = $('#mrAiPw', aiBox); if (w) w.innerHTML = mrAiPlacesHtml(A.places); aiChanged(); };
+  const aiPlacesDraw = () => { const w = $('#mrAiPw', aiBox); if (w) w.innerHTML = mrAiPlacesHtml(A.places); aiDrawCov(); aiChanged(); };   // the lines of the coverage carry the POSITION of their place in the list (data-ai-cov="new:1"): they are drawn again at once, from the answer held and the places as they are now, so a click in the pause before the new answer never reaches ANOTHER place (a paid search)
   const aiAddPlace = p => {
     if (!p || A.busy) return; if (A.places.some(x => mrPlaceKeyIn(x, st.ports) === mrPlaceKeyIn(p, st.ports))) return toast('That place is already in the list.', 2500);
     if (A.places.length >= MR_AI_PLACE_MAX) return toast('Up to ' + MR_AI_PLACE_MAX + ' places per search.'); A.places.push(p); aiPlacesDraw();
   };
   const aiShow = () => {
-    $('#mrAi', box).setAttribute('aria-expanded', String(A.open));
-    if (!A.open) { aiBox.innerHTML = ''; return; }
-    if (!A.places.length && f.port) A.places = [f.port];
     A.customRoles = mrRolesLoad();   // the roles typed before in this browser (gc_mr_roles)
     aiBox.innerHTML = mrAiFormHtml(Object.assign({}, A, { remaining: aiLeft(), catalog: st.ports, engines: st.portsInfo }),mrComboHtml('mrAip', 'Add a place: type a port, city or region…', 'Add a place to search', ''));
     mrComboBind(aiBox, 'mrAip', Object.assign(mrComboFree(st), { multi: true, enterFirst: true, onPick: aiAddPlace, onClear: () => {}, current: () => null }));
@@ -10497,7 +10608,7 @@ async function mrTabSuppliers(ctx) {
     const eg = $('#mrAiEng', aiBox);   // Claude / Gemini / Both (only when both keys are saved): a change drops an older answer and re-counts the searches needed
     if (eg) eg.onclick = e => {
       const b = e.target.closest('[data-eng]'); if (!b || A.busy) return; A.engine = b.dataset.eng;
-      Array.from(eg.querySelectorAll('[data-eng]')).forEach(x => x.setAttribute('aria-checked', String(x === b))); aiChanged();
+      Array.from(eg.querySelectorAll('[data-eng]')).forEach(x => x.setAttribute('aria-checked', String(x === b))); aiDrawCov(); aiChanged();   // the lines of the coverage carry the cost PER PLACE of the engine: they are drawn again at once, so the cost they show is the one of the cost line
     };
     const sInp = $('#mrAiSeats', aiBox); if (sInp) sInp.oninput = e => { A.minSeats = e.target.value; aiChanged(); };   // a change of the minimum drops an older answer, like a change of places or roles
     aiBox.onpaste = e => {   // a pasted LIST of places (one per line, or separated by ";") becomes several places at once
@@ -10508,7 +10619,6 @@ async function mrTabSuppliers(ctx) {
     const lw = $('#mrAiLw', aiBox);
     lw.onclick = e => { const b = e.target.closest('[data-lg]'); if (!b) return; const l = b.dataset.lg, has = A.lang.some(y => mrNorm(y) === mrNorm(l)); langSet(has ? A.lang.filter(y => mrNorm(y) !== mrNorm(l)) : A.lang.concat([l]), '[data-lg="' + l + '"]'); };
     lw.onkeydown = e => { if (e.key !== 'Enter' || e.target.id !== 'mrAiLx') return; e.preventDefault(); const v = e.target.value.trim(); if (v) langSet(A.lang.concat([v]), '#mrAiLx'); };
-    $('#mrAiX', aiBox).onclick = () => { A.open = false; aiShow(); const t = $('#mrAi', box); if (t && t.focus) t.focus(); };   // a search still running keeps going: its answer is kept for when the panel is opened again
     $('#mrAiGo', aiBox).onclick = () => aiFind('auto'); aiDrawRes();
   };
   /* mode: 'auto' (Find: what was searched recently is answered from the memory, free), 'new' (a new search for providers that are not known yet) or 'cached' (only the saved results, free); idxs = the places of the panel to use (null = all) */
@@ -10521,9 +10631,9 @@ async function mrTabSuppliers(ctx) {
     const cost = mrAiCostFor(mrAiNeedNow(A.cov, use, st.ports, mode), aiLeft(), mrAiEnginePer(st.portsInfo, A.engine)); if (cost.block) { e.textContent = cost.msg; e.classList.remove('hidden'); return; } e.classList.add('hidden');
     if (A.res && A.res.memory_saved === false && (A.res.candidates || []).length && !A.replaceOk) { A.replaceOk = true; e.textContent = 'The last answer could not be saved, so a new search would replace the only copy of it. Export it to Excel first, or press the button again to replace it.'; e.classList.remove('hidden'); return; }
     A.replaceOk = false; const keep = A.res ? { res: A.res, resFor: A.resFor, added: A.added, adding: A.adding, dismissed: A.dismissed, showKnown: A.showKnown } : null;   // a search that fails gives the paid answer back
-    A.busy = true; A.err = ''; A.res = null; A.prog = null; A.showKnown = false; A.dismissed = {}; A.dismissing = {}; aiDrawRes(); const sent = { places: use.slice(), roles: A.roles.slice(), minSeats: chk.req.min_seats || 0, mode: mode };
+    A.busy = true; A.err = ''; A.res = null; A.prog = null; A.showKnown = false; A.dismissed = {}; A.dismissing = {}; aiDrawCov(); aiDrawRes(); const sent = { places: use.slice(), roles: A.roles.slice(), minSeats: chk.req.min_seats || 0, mode: mode };
     try {
-      const out = await mrAiRunFindBatched(mrApi, A.guard, chk.req, p => { A.prog = p; aiDrawRes(); }); if (out.stale) return;   // a newer search (or other places / roles) replaced this one; more than 5 places go in batches of 5
+      const out = await mrAiRunFindBatched(mrApi, A.guard, chk.req, p => { A.prog = p; A.draw(); }); if (out.stale) return;   // a newer search (or other places / roles) replaced this one; more than 5 places go in batches of 5
       A.busy = false; A.prog = null; A.res = out.res; A.resFor = sent; A.added = {}; A.adding = {}; mrAiNoteLeft(A, out.res); aiCovLoad(true);   // what was just searched is in the memory now: the lines above follow
     } catch (x) { A.busy = false; A.prog = null; A.err = mrMsg(x); if (keep) Object.assign(A, keep); }
     A.draw();
@@ -10549,30 +10659,16 @@ async function mrTabSuppliers(ctx) {
     let el;
     if ((el = e.target.closest('[data-ai-add]'))) aiAdd(el.dataset.aiAdd, false);
     else if ((el = e.target.closest('[data-ai-addr]'))) aiAdd(el.dataset.aiAddr, true);
-    else if ((el = e.target.closest('[data-ai-open]'))) { const c = aiKey(el.dataset.aiOpen), sup = c && A.added[c._k]; if (sup && sup.key) mrSupplierModal(ctx, sup, load); }
+    else if ((el = e.target.closest('[data-ai-open]'))) { const c = aiKey(el.dataset.aiOpen), sup = c && A.added[c._k]; if (sup && sup.key) mrSupplierModal(ctx, sup, () => {}); }
     else if ((el = e.target.closest('[data-ai-dis]'))) aiDismiss(el.dataset.aiDis, false);
     else if ((el = e.target.closest('[data-ai-undo]'))) aiDismiss(el.dataset.aiUndo, true);
     else if ((el = e.target.closest('[data-ai-cov]'))) { const a = String(el.dataset.aiCov).split(':'); aiFind(a[0], a[1] === '*' ? null : [Number(a[1])]); }   // the two buttons of a place (or of all of them): earlier results (free) / a new search
     else if (e.target.closest('#mrAiKn')) { A.showKnown = !A.showKnown; aiDrawRes(); }   // the providers that are already in the directory: hidden unless asked
     else if (e.target.closest('#mrAiXlsx')) mrAiExport(A);
   };
-  mrComboBind(box, 'mrSp', Object.assign(mrComboFree(st), { onPick: p => { f.port = p; reload(); if (A.open && A.places.length <= 1 && !A.busy) { A.places = [p]; A.guard.cancel(); aiShow(); } }, onClear: () => { if (f.port) { f.port = null; reload(); } }, current: () => f.port }));
-  $('#mrSc', box).onchange = e => { f.category = e.target.value.trim(); reload(); };
-  $('#mrSg', box).onchange = e => { f.group = e.target.value; reload(); };
-  $('#mrSs', box).onchange = e => { f.status = e.target.value; reload(); };
-  $('#mrSsrc', box).onchange = e => { f.source = e.target.value; reload(); };
-  $('#mrSct', box).value = f.contract || ''; $('#mrSct', box).onchange = e => { f.contract = e.target.value; reload(); };
-  $('#mrSq', box).oninput = e => { f.q = e.target.value.trim(); clearTimeout(st.timer); st.timer = setTimeout(() => { if (alive()) reload(); }, 300); };
-  box.onclick = e => {
-    if (e.target.closest('#mrSx')) return mrExportSuppliers(f);
-    if (e.target.closest('#mrAi')) { A.open = !A.open; if (A.open && f.port && !A.places.length) A.places = [f.port]; aiShow(); const i = $('#mrAip', aiBox); if (A.open && i) i.focus(); return; }
-    if (e.target.closest('#mrNew')) return mrSupplierModal(ctx, { port: f.port ? (f.port.port || '') : '', country: f.port ? (f.port.country || '') : '', category: mrCatCanon(f.category) }, load);
-    if (e.target.closest('#mrPrev')) { f.offset = Math.max(0, f.offset - f.limit); return load(); }
-    if (e.target.closest('#mrNext')) { f.offset += f.limit; return load(); }
-    const tr = e.target.closest('tr[data-k]'); if (tr && rows[+tr.dataset.k]) mrSupplierModal(ctx, rows[+tr.dataset.k], load);
-  };
-  box.onkeydown = e => { if (e.key !== 'Enter' && e.key !== ' ') return; const tr = e.target.closest ? e.target.closest('tr[data-k]') : null; if (!tr || e.target !== tr || !rows[+tr.dataset.k]) return; e.preventDefault(); mrSupplierModal(ctx, rows[+tr.dataset.k], load); };   // a supplier row opens with the keyboard too
-  drawStatus(); aiShow(); load();
+  box.onclick = e => { if (!e.target.closest('#mrAiSup')) return; st.tab = 'suppliers'; renderMarket(ctx.body, ctx.live); };
+  if (A.covAt && Date.now() - A.covAt > MR_AI_LEFT_EVERY) A.covSig = '';   // coming back to AI search: the coverage is asked again when the last answer is old (the pause before it is the usual one), and its figure of searches left replaces the old one
+  A.open = true; aiShow();
 }
 
 /* the results of the last "Find with AI" search (all of them, saved or not) in an Excel file: the button of the list above exports only the SAVED suppliers of its filter */
@@ -10593,7 +10689,7 @@ async function mrExportSuppliers(f) {
     const r = await mrSuppliersAll(mrApi, Object.assign({ port: port ? port.port : '', country: port ? port.country : '', category: mrCatFilter(f.category), status: f.status, source: f.source || '', contract: f.contract || '', q: f.q }, f.group ? { group: f.group } : {}), MR_XLSX_SUP_CAP);   // the service group goes to the server with the other filters, as in the list
     if (!r.rows.length) { bo.close(); return toast('No suppliers to export.'); }
     const keys = new Set(r.rows.map(x => x.key)), names = new Set(r.rows.map(x => mrNorm(x.name))), urls = new Set(r.rows.map(x => x.url).filter(Boolean));
-    const quotes = await opt('quotes', async () => { const q = await mrApi('api_mrQuotes', port ? { port: port.port, country: port.country } : {}); return (Array.isArray(q && q.rows) ? q.rows : []).filter(x => keys.has(x.supplier_key)); });
+    const qAll = await opt('quotes', () => mrQuotesAll(mrApi, port ? { port: port.port, country: port.country } : {})), quotes = qAll ? qAll.rows.filter(x => keys.has(x.supplier_key)) : null;
     const samples = port ? await opt('individual rates', () => mrSamplesAll(mrApi, port, null, { all: true, onPage: n => bo.set('Reading the rates… ' + mrThousands(n)) })) : null;
     const rates = samples ? samples.rows.filter(s => names.has(mrNorm(s.supplier_name)) || (s.url && urls.has(s.url))) : [];
     bo.close();
@@ -10601,7 +10697,7 @@ async function mrExportSuppliers(f) {
     if (quotes && quotes.length) sheets.push(mrQuoteSheet(quotes));
     if (rates.length) sheets.push(Object.assign(mrSampleSheet(rates, { port: port.port, country: port.country }), { name: 'Rates of the suppliers' }));
     const out = xlsxDownload(xlsxFileName('suppliers ' + (f.port ? mrPortLabel(f.port) : 'all')), sheets);
-    toast(mrXlsxMsg(out.sheets, { suppliers: r, samples: samples, notes: notes }) + (port ? '' : ' Pick a place to add the observed rates of their listings.'), 9000);
+    toast(mrXlsxMsg(out.sheets, { suppliers: r, samples: samples, quotes: qAll, notes: notes }) + (port ? '' : ' Pick a place to add the observed rates of their listings.'), 9000);
   } catch (e) { bo.close(); mrFail(e); }
 }
 
@@ -12971,7 +13067,7 @@ async function mrTabMap(ctx) {
   if (m.lf === 'loading') m.lf = '';   // a load that an older drawing of the page started: this one asks the library again (the request itself is shared)
   if (m.map) { try { m.map.remove(); } catch (e) { /* its container is gone already */ } m.map = null; m.layer = null; m.mk = null; }   // the page was drawn again: the old map belongs to a page that is gone
   box.innerHTML = mrSpin('Loading ports…'); await mrLoadPorts(st); if (!alive()) return;
-  if (!st.ports.length) { box.innerHTML = '<div class="card"><h3>No ports yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in the <b>Data</b> tab to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>'; return; }
+  if (!st.ports.length) { box.innerHTML = '<div class="card"><h3>No ports yet</h3><p class="muted" style="margin:6px 0 0">' + (isAdminRole() ? 'Import the Excel file in <b>Data</b> (Market Research menu) to get started.' : 'An admin has to import the Excel file first (Market Research &gt; Data).') + '</p></div>'; return; }
   const ver = (st.portsInfo && st.portsInfo.updated_ms) || 0, age = Date.now() - m.countsAt;
   if (!m.counts || m.ver !== ver || age > MR_MAP_TTL || (entered && age > MR_MAP_RECENT)) {   // what the app has at each port: one call; without it the map still shows where the ports are
     box.innerHTML = mrSpin('Loading what the app has at each port…');
@@ -13350,7 +13446,7 @@ window.addEventListener('hashchange', () => {
 });
 
 /* ====================================================================
- *  PROVIDER SIGN-UPS (staff): the review queue of Market Research > Partners > Provider sign-ups, and the "Provider sign-up link" box of the Suppliers tab.
+ *  PROVIDER SIGN-UPS (staff): the review queue of the Provider sign-ups module (Market Research menu), and the "Provider sign-up link" box of the Suppliers module.
  *  Admin and procurement only (the tab is part of the Market Research menu, every call is guarded by mr_ on the server; HR never reaches it).
  *  A provider registered itself on the public page (tools/provider-signup-ui.part.js); nothing is in the supplier directory until a person approves it here.
  *  Nothing is ever sent to a provider from this page. Source: tools/provider-queue-ui.part.js  ->  node tools/build-sourcing.js
@@ -13400,7 +13496,7 @@ function prqRowHtml(r, i, fmt) {
 }
 function prqTableHtml(data, f, fmt) {
   const rows = (data && data.rows) || [], total = Number(data && data.total) || 0;
-  const empty = total || f.q ? 'No sign-up matches these filters.' : f.status === 'pending' ? 'Nothing is waiting for review. Share the sign-up link from the Suppliers tab to receive registrations.' : 'No sign-ups here yet.';
+  const empty = total || f.q ? 'No sign-up matches these filters.' : f.status === 'pending' ? 'Nothing is waiting for review. Share the sign-up link from Suppliers to receive registrations.' : 'No sign-ups here yet.';
   return '<div class="tbl-wrap"><table class="list prq-tbl"><thead><tr><th>Provider</th><th>Services</th><th>Ports</th><th>Country</th><th>Contact</th><th>Received</th><th>Status</th></tr></thead><tbody>' +
     (rows.length ? rows.map((r, i) => prqRowHtml(r, i, fmt)).join('') : '<tr><td colspan="7" class="empty">' + esc(empty) + '</td></tr>') + '</tbody></table></div>';
 }
@@ -13501,8 +13597,8 @@ function prqFullText(l) {
 const prqNum = n => String(Number(n) || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 function prqLinkBoxHtml(l) {
   l = l || {}; const url = prqSafeUrl(l.url);
-  return '<div class="card prq-link" id="prqLink" role="region" aria-label="Provider sign-up link"><div class="prq-lh"><b>Provider sign-up link</b><span class="hint">Send it to ground-service companies: they register without an account and you review each one under Partners › Provider sign-ups.</span></div>' +
-    (l.failed ? '<p class="err" role="alert" style="margin:0">The link could not be loaded. Reload this tab.</p>' : '') + (l.full ? '<p class="prq-bad" role="alert" style="margin:0">' + esc(prqFullText(l)) + '</p>' : '') + (l.paused ? '<p class="prq-warn" style="margin:0">Sign-ups are paused: the public page refuses new registrations. Open Settings to start them again.</p>' : '') +
+  return '<div class="card prq-link" id="prqLink" role="region" aria-label="Provider sign-up link"><div class="prq-lh"><b>Provider sign-up link</b><span class="hint">Send it to ground-service companies: they register without an account and you review each one in Provider sign-ups (Market Research menu).</span></div>' +
+    (l.failed ? '<p class="err" role="alert" style="margin:0">The link could not be loaded. Reload this page.</p>' : '') + (l.full ? '<p class="prq-bad" role="alert" style="margin:0">' + esc(prqFullText(l)) + '</p>' : '') + (l.paused ? '<p class="prq-warn" style="margin:0">Sign-ups are paused: the public page refuses new registrations. Open Settings to start them again.</p>' : '') +
     '<div class="prq-lr"><input type="text" id="prqUrl" readonly value="' + esc(url) + '" aria-label="Provider sign-up link"><button type="button" class="btn" data-prq="copy">Copy link</button>' + (url ? '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open the page ↗</a>' : '') + '</div>' +
     '<div class="prq-lf">' + (l.pending > 0 ? '<span class="chip warn">' + esc(l.pending + ' waiting for review') + '</span>' : '<span class="hint">Nothing is waiting for review.</span>') + (l.paused ? ' <span class="chip bad" title="The public page refuses new registrations">Sign-ups paused</span>' : '') + (l.full ? ' <span class="chip bad" title="' + esc(prqFullText(l)) + '">The form is full</span>' : '') + (l.is_admin && l.contact_default ? ' <span class="chip warn" title="Providers are told to write to the HR address. Set a procurement mailbox in Settings before you share the link.">Contact = HR address</span>' : '') +
     ' <button type="button" class="btn sm" data-prq="go">Review sign-ups</button>' + (l.is_admin ? ' <button type="button" class="btn sm" data-prq="cfg">Settings</button>' : '') + '</div></div>';
@@ -13634,6 +13730,474 @@ async function prqOpen(ctx, id, onChange) {
     };
   }
   await load();
+}
+
+/* ====================================================================
+ *  Manual: the help page of the app. It is written in SPANISH, for the procurement team ("Compras") and the HR team ("RRHH"): short sentences, plain words.
+ *  One section per module of the left menu (MR_SIDE in market-research-ui.part.js), in the menu order. A role gets only the sections of the modules it can open (mrSideFor).
+ *  Every button, field and result named here exists on the page that the section explains: the English labels are quoted as they are on screen, between « and ».
+ *  When a page changes (a button is renamed, a step is added), change its section here and in tools/manual-ui.test.js. No network, no API: the page is only text.
+ *  The code between MANUAL-PURE-START and MANUAL-PURE-END has no DOM: tools/manual-ui.test.js runs it as written here. Source: tools/manual-ui.part.js -> node tools/build-sourcing.js
+ * ==================================================================== */
+(function manualStyle() {
+  const s = document.createElement('style');
+  s.textContent = [
+    '.man{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;max-width:920px}.man .card{padding:18px 22px}.man p{margin:6px 0}.man h3{font-size:18px}',   // minmax(0,1fr): the one column may be narrower than its widest card; with a plain auto column the table of roles pushed every card past the edge of the screen
+    '.man h4{margin:16px 0 4px;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}',
+    '.man ol,.man ul{margin:6px 0 0;padding-left:22px}.man li{margin:5px 0}.man-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.man-es{margin:2px 0 0}',
+    '.man-idxs{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center;margin:8px 0}.man-idxs>b{min-width:132px}',
+    'table.list.man-tbl td,table.list.man-tbl th{white-space:normal;vertical-align:top}table.list.man-tbl td.man-c,table.list.man-tbl th.man-c{text-align:center;white-space:nowrap}',   // the app's own table.list td{white-space:nowrap} is (0,1,2): this longer selector wins, so the table wraps inside its card
+    '.man-sec{scroll-margin-top:14px}.man-sec h3:focus:not(:focus-visible){outline:none}'
+  ].join('');
+  document.head.appendChild(s);
+})();
+
+/*MANUAL-PURE-START*/
+/* The text of the manual. key = the key of the module in MR_SIDE; title = its label in the menu (English, as on screen); es = a short Spanish subtitle;
+   purpose = "Para qué sirve"; steps = "Paso a paso" (numbered); tips = "Tenga en cuenta" (only where it matters). Plain text only: manualHtml puts every text through esc(). */
+const MANUAL = [
+  { key: 'dash', title: 'Overview', es: 'Resumen de las pruebas de los candidatos',
+    purpose: 'Muestra de un vistazo cómo van las pruebas de conocimiento: cuántos candidatos hay, cuántos ya terminaron y cómo les fue.',
+    steps: [
+      'Haga clic en «Overview» en el menú de la izquierda.',
+      'Arriba hay cinco cuadros: «Candidates» (los candidatos), «In progress» (los que hacen la prueba en este momento), «Completed» (los que terminaron), «Average score» (el promedio de las notas) y «Recommended» (los recomendados).',
+      'Abajo, a la izquierda, «Results» cuenta los candidatos según su resultado: Recommended, Review y Not recommended. «Needs attention» muestra lo que está pendiente, por ejemplo pruebas en curso o respuestas que esperan calificación.',
+      'Abajo, a la derecha, «Latest results» lista los últimos resultados. Haga clic en una fila para abrir la ficha del candidato. «View all →» abre la lista completa.',
+      'Arriba, a la derecha: «↻ Refresh» actualiza los números, «+ Invite candidate» invita a un candidato nuevo y «▶ Try a simulation» crea un candidato de prueba para que usted mismo haga una prueba.'
+    ],
+    tips: [
+      'Las simulaciones no cuentan en los números: no son candidatos reales.',
+      'Una prueba con respuestas abiertas sin calificar todavía no entra en las notas finales.'
+    ] },
+  { key: 'cands', title: 'Candidates', es: 'La lista de todos los candidatos',
+    purpose: 'Es la lista de todas las personas invitadas a una prueba, con su estado y su nota.',
+    steps: [
+      'Haga clic en «Candidates».',
+      'Para buscar, escriba un nombre, un correo o el nombre de la prueba en «Search name, email or test…».',
+      'Para filtrar, use la lista de estado (Invited, In progress, Submitted, Timed out) y la lista de calificación (Recommended, Review, Not recommended, Pending review).',
+      'La tabla muestra Candidate, Test, Status, Score, Rating y Last activity. Haga clic en una fila para abrir la ficha del candidato.',
+      '«⤓ Export CSV» baja la lista a un archivo, «+ Invite candidate» invita a un candidato nuevo y «↻ Refresh» actualiza la lista.'
+    ],
+    tips: [
+      'Mientras haya respuestas abiertas sin calificar, la nota aparece como «provisional» y la calificación como «Pending review» o «AI grading…»: todavía no es el resultado final.'
+    ] },
+  { key: 'careers', title: 'Careers', es: 'Vacantes y solicitudes de empleo',
+    purpose: 'Aquí se crean las vacantes, se reciben las solicitudes de las personas que aplican y se prepara la publicación en las redes. La página tiene pestañas: «Vacancies», «Applications», «Launch» y, solo para el admin, «Settings».',
+    steps: [
+      'Haga clic en «Careers». Arriba verá las pestañas de la página.',
+      'En «Vacancies» está la lista de vacantes (Draft, Open, Paused, Closed). Para crear una, haga clic en «+ New vacancy», llene las tarjetas «Basics», «Where», «Languages», «Salary» y «Texts», y guarde con «Save as draft». «Suggest from area» propone un texto de partida sin usar IA.',
+      'Cuando la vacante esté lista, haga clic en «Publish» en su fila. Según el estado de la vacante también hay «Edit», «Pause», «Reopen», «Close», «Duplicate», «Launch» y «Applications».',
+      'Al cerrar una vacante el programa pide el motivo (Position filled, Vacancy cancelled, No suitable candidates u Other reason). Si marca «Prepare closing messages for the applicants», se preparan los mensajes para quienes aplicaron.',
+      'En «Applications» están las solicitudes recibidas. Filtre por «Vacancy», «Status» o «Source», o marque «With CV only». Haga clic en una fila para abrirla: allí cambia el estado (New, Reviewing, Shortlisted, Rejected, Withdrawn, Hired), escribe notas internas, abre la ficha con «Open candidate file», ve el currículum con «View CV» y guarda con «Save».',
+      'En «Launch» elija la vacante. La página prepara los enlaces y códigos QR por canal («Copy», «QR PNG»), los textos para LinkedIn, correo y WhatsApp, los hashtags, una lista de pasos y el volante («Flyer») en imagen PNG.',
+      'Solo el admin: la pestaña «Settings» guarda el aviso de privacidad («Save as a new version») y publica el sitio de empleo («Publish careers site»).'
+    ],
+    tips: [
+      'LinkedIn se publica siempre a mano: el programa prepara el texto, los enlaces y el volante, pero no publica nada por usted.',
+      'Antes de publicar, el programa revisa la vacante: título, descripción, lugar, tipo de contrato, modalidad de trabajo y una fecha «valid through» que no haya pasado. Las líneas que dicen [EDIT: …] se deben reemplazar antes de publicar.',
+      'Una vacante cerrada no se puede editar: use «Duplicate» (la copia tiene un enlace nuevo).',
+      'Cuando se publica, pausa o cierra una vacante, el enlace para aplicar cambia de inmediato. Las páginas públicas del sitio de empleo solo cambian cuando un admin vuelve a publicar el sitio.',
+      'Si usted marca una solicitud como «Rejected», el programa no envía ningún correo al candidato.'
+    ] },
+  { key: 'hiring', title: 'Hiring', es: 'Una ficha por candidato: decisión, documentos y notas',
+    purpose: 'Cada candidato tiene una ficha con su decisión, sus documentos, sus notas y sus informes. Aquí se sigue todo el proceso de contratación.',
+    steps: [
+      'Haga clic en «Hiring». Arriba hay un cuadro por decisión: «In process», «Selected», «Hired», «On hold», «Rejected» y «Withdrew (desistió)». Al hacer clic en uno, la lista se filtra por esa decisión.',
+      'También puede escribir en «Search name, email or decision…» o elegir la decisión en la lista. La tabla muestra Candidate, Decision, Documents (cuántos van de cuántos), Test y Updated.',
+      'Haga clic en una fila para abrir la ficha del candidato. «← Back» vuelve a la lista.',
+      'Para cambiar la decisión, elíjala en «Decision», escriba el motivo en «Reason / observations» cuando el programa lo pide (por ejemplo en Rejected o Withdrew) y haga clic en «Save decision».',
+      'Para pedir documentos, haga clic en «+ Request documents» (en la lista) o en «Request documents» (dentro de la ficha). Marque los documentos, o use «Tick Application pack» y «Tick Hiring pack», y agregue otros con «+ Add a document». Escriba un mensaje si quiere y haga clic en «Create request»: el programa crea un enlace para el candidato. Si marca la casilla «Email the link to the candidate», el enlace también le llega por correo.',
+      'La ficha tiene más botones: «⤓ Export PDF», «Print / save as PDF», «Send feedback» (prepara un borrador de respuesta), «Schedule meeting link» y «Open Drive folder ↗».',
+      'Al final de la ficha, «Notes & observations» guarda las notas del caso: use «Add a note».'
+    ],
+    tips: [
+      'El candidato sube sus documentos con el enlace, sin crear cuenta. El enlace dura 30 días.',
+      '«Send feedback» solo prepara un borrador: no se envía nada hasta que usted lo revise y use el botón de enviar.',
+      'Los botones de la prueba de la ficha («Regrade», «Allow 2nd attempt», «Change test», «Reset attempt») cambian el resultado del candidato: úselos con cuidado. «Delete candidate» solo lo ve el admin y pide escribir el usuario del candidato para confirmar.',
+      'Una ficha de simulación no tiene decisión, documentos ni notas.'
+    ] },
+  { key: 'new', title: 'Invite candidate', es: 'Invitar a un candidato a una prueba',
+    purpose: 'Crea el usuario de un candidato y le asigna la prueba de conocimiento que debe presentar. Cada candidato tiene un solo intento; RRHH o un admin pueden permitirle un segundo.',
+    steps: [
+      'Haga clic en «Invite candidate» (también sirve el botón «+ Invite candidate» de Overview y de Candidates).',
+      'Escriba «Full name» (nombre completo) y «Email» (correo) del candidato.',
+      'En «Test: modules and level» marque los módulos de la prueba y elija el nivel de cada uno (Basic, Intermediate o Advanced). El programa muestra el total de minutos y de preguntas.',
+      'La casilla «Email the credentials to the candidate» viene marcada: así el programa envía al candidato su usuario y su contraseña por correo. Desmárquela si prefiere enviarlos usted. Marque «Simulation (test candidate)» solo si va a hacer la prueba usted mismo.',
+      'Haga clic en «Create candidate». Aparece la ventana «Candidate created» con la dirección (URL), el usuario (Username) y la contraseña (Password). Después el programa lo lleva a «Candidates».'
+    ],
+    tips: [
+      'La contraseña se ve una sola vez, en esa ventana («Save these credentials now»). Guárdela en ese momento.',
+      'Una simulación es un candidato de prueba: sirve para ver cómo se ve la prueba y no cuenta en los números de Overview.'
+    ] },
+  { key: 'meetings', title: 'Meetings', es: 'Reuniones con candidatos',
+    purpose: 'Sirve para agendar reuniones con candidatos sin cruzar horarios: usted envía un enlace, el candidato elige una hora y la solicitud queda aquí para aceptarla o rechazarla.',
+    steps: [
+      'Haga clic en «Meetings». Si hay solicitudes que esperan su respuesta, aparece un aviso «N waiting for you».',
+      'Primero configure «My availability»: marque los días en que atiende (Mon a Sun), ponga la hora de inicio y de fin y use «+ Add a window» si tiene más de un horario en el día. Ajuste «Meeting (min)», «Break between (min)», «Minimum notice (h)» y «Days ahead». Haga clic en «Save availability».',
+      'Para invitar a un candidato, use la tarjeta «Send a scheduling link»: escriba «Candidate name» y «Email», elija el «Recruiter» («Any available recruiter» sirve si no importa quién) y haga clic en «Create link». Si marca «Email the link to the candidate now», el correo sale al instante; si no, copie el enlace y envíelo usted.',
+      'Cuando el candidato elige una hora, la solicitud aparece en la tarjeta «Requests». «Accept» la confirma (se envían la invitación y la confirmación por correo). «Reject» la rechaza (el candidato recibe un correo con un enlace para elegir otra hora). «Cancel» cancela una reunión, «Copy link» copia el enlace y «File» abre la ficha del candidato.',
+      'En «Requests» puede buscar, y la lista «Show» cambia entre «Mine» (las suyas) y «All» (todas). Los estados son Link created, Needs your answer, Confirmed, Rejected y Cancelled.'
+    ],
+    tips: [
+      'Los eventos de su Google Calendar que no están marcados como libres nunca se ofrecen al candidato. La página tiene la guía «How to share your calendar (once)» para conectar el calendario, y «Check my calendar» comprueba que funciona.',
+      'La casilla «Include me in “any available recruiter”» (en «My availability») decide si usted entra en el grupo de recruiters cuando se elige «Any available recruiter».'
+    ] },
+  { key: 'sourcing', title: 'Sourcing', es: 'Buscar perfiles de posibles candidatos',
+    purpose: 'Sirve para buscar perfiles de posibles candidatos, guardarlos en una lista de seguimiento (el «Pipeline»), contactarlos y no contactar a quien no se debe. La página tiene seis pestañas: «Search profiles», «Directory», «Pipeline», «Manual links», «Do not contact» y «Connections».',
+    steps: [
+      'Haga clic en «Sourcing». Las pestañas están arriba de la página.',
+      'En «Search profiles» responda tres pasos: 1) «What role?» (Area of interest y Job titles); 2) «Where do they live?» (Cities and ports; si no pone ningún lugar, busca en todo el mundo); 3) «Where should we look?» (las fuentes). «Fine-tune the search» deja afinar con habilidades, palabras que se deben evitar, idiomas y preferencias.',
+      'Haga clic en «🔎 Search profiles». Cada resultado trae un puntaje de coincidencia. Marque los que le sirvan y haga clic en «Save selected to pipeline» (o en «⤓ Export Excel» para bajarlos).',
+      'En «Pipeline» están los perfiles guardados. En cada fila puede cambiar el estado (New, Contacted, Replied, Invited to test, Discarded), editar el correo y las notas, abrir el perfil con «Open ↗» y usar «Message», «File», «Schedule» e «Invite to test». Para meter personas en una secuencia de mensajes, márquelas y use «Add to sequence…».',
+      'En «Directory» está el directorio interno de contactos: filtre por puerto, busque, use «With email only», guarde personas en el pipeline con «Save» y actualice el directorio con «⤒ Import / update from Excel».',
+      'En «Do not contact» escriba un correo, un enlace de perfil o un nombre completo (uno por línea), el motivo (opcional) y haga clic en «Add to the list».',
+      '«Manual links» abre bolsas de empleo y sitios de talento («Open ↗» y «Copy link») con el primer cargo y el primer lugar que usted puso en «Search profiles». «Connections» muestra qué está conectado: su Google Calendar, Google Drive, el correo, su enlace de reunión y LinkedIn Recruiter.'
+    ],
+    tips: [
+      'Nada se envía solo desde Sourcing: guardar a alguien en el pipeline no lo contacta.',
+      'Cada fuente que agregue a la búsqueda gasta una búsqueda de IA por cada lugar (la pantalla lo dice: «Every source you add uses one AI search for each place»).',
+      'Las personas que están en «Do not contact» no aparecen en las búsquedas, en el directorio ni en el pipeline, y no se les puede escribir ni agendar. Se pueden quitar de la lista.',
+      'LinkedIn Recruiter aparece como «Not available» a propósito: nada se automatiza en LinkedIn y nadie escribe su clave en la herramienta.',
+      'El botón «▶ Tests for this area» (arriba a la derecha) abre «Invite candidate» con pruebas sugeridas para el área.'
+    ] },
+  { key: 'mr:search', title: 'Search offers', es: 'Buscar ofertas y precios en un puerto o ciudad',
+    purpose: 'Elija un puerto o una ciudad y vea qué se puede comprar allí: los precios de mercado de todas las fuentes y nuestros contratos de NetSuite.',
+    steps: [
+      'Haga clic en «Search offers».',
+      'En la caja «Add a port or city (or paste a list)…» escriba un puerto o una ciudad y elíjalo de la lista. Puede agregar hasta 8 lugares, o pegar una lista (un lugar por línea).',
+      'Haga clic en «Search».',
+      'Elija el tipo de servicio con los botones «All», «Transfer & vehicles», «Guide» o «Staff». Si elige «Transfer & vehicles», puede elegir también el tamaño del vehículo: «Sedan» (1–3 seats), «Van» (4–7), «Minibus» (8–16), «Midibus» (17–26), «Coach» (27+) o «Capacity not published».',
+      'Para afinar, escriba en «Filter by provider or source» o use el botón «Filters» («Clear filters» quita los filtros). Para ordenar, elija «Recommended», «Lowest price», «Most offers» o «Contracted first».',
+      'Cada tarjeta muestra el precio más bajo («From» y el valor en dólares, USD), el precio típico y, si existe, la marca «Our contract». Haga clic en «View offers» para ver la tabla de precios, con las columnas Price (USD), Unit, Source, Supplier, Tour / listing, Segment, Pax, Hours y Seen. «Hide offers» la cierra.',
+      'Desde un resultado puede pasar a «Open Suppliers», «Open in Contracts» o «Find providers with AI» (abre «AI search»; no se busca nada hasta que usted presione «Find»).'
+    ],
+    tips: [
+      'La columna «Segment» separa los traslados por tipo: «From port» (sale del puerto), «To downtown» (va al centro de la ciudad), «Round trip» (ida y vuelta), «Large bus» (bus grande), «Shared» (compartido) y «Private» (privado). Dentro de una tarjeta de vehículo puede filtrar por «Segment» y quitar el filtro con «Clear». En cada lugar también hay una franja «Segments in this place».',
+      'El segmento se lee del título de cada precio: si queda vacío, es que el título no lo dice. «From port» quiere decir que el título nombra un puerto como punto de salida; en unos pocos casos puede ser un puerto de ferry.',
+      'La marca «Our contract» es solo una referencia a una línea de contrato de NetSuite: no es el precio que pagamos hoy.',
+      'Todos los precios están en dólares (USD).'
+    ] },
+  { key: 'mr:map', title: 'Map', es: 'Los puertos en un mapa',
+    purpose: 'Muestra los puertos en un mapa para ver en cuáles hay tarifas, contratos o proveedores. También hay una vista de lista con los mismos puertos.',
+    steps: [
+      'Haga clic en «Map».',
+      'Con los botones «Map» y «List» elija cómo verlos. Para buscar, escriba en «Filter ports by name or country».',
+      'Los botones «Has rates on file», «Has NetSuite contract» y «Has suppliers listed» dejan solo los puertos que cumplen esa condición. «Local points» muestra u oculta los lugares sin escalas de cruceros (una ciudad o un sitio cerca de un puerto). «Clear filters» quita los filtros.',
+      'Haga clic en un puerto del mapa (o en «Show on map» en la lista) para ver su ficha: cuántas tarifas hay («Rates on file»), cuántas líneas de contrato de NetSuite y cuántos proveedores.',
+      'En la ficha, «Search offers here» abre «Search offers» con ese puerto y «Find suppliers» abre «Suppliers» filtrado por ese puerto.'
+    ],
+    tips: [
+      'El tamaño y el tono del punto dependen de cuántas tarifas hay; el anillo, de si hay línea de contrato, proveedores o ambos. La leyenda de arriba del mapa lo explica.',
+      '«Rates on file» cuenta todas las tarifas individuales, incluidas las licitaciones públicas y las tablas de salarios. Por eso sus números son mayores que los de «Search offers», que solo muestra ofertas con precio.',
+      'Los proveedores marcados «Do not contact» no se cuentan.',
+      'Si el mapa no carga (sin internet o bloqueado), el programa muestra un mapa simple sin fondo; la lista tiene todos los puertos.'
+    ] },
+  { key: 'mr:benchmark', title: 'Benchmark', es: 'El precio de mercado de un servicio en un puerto',
+    purpose: 'Muestra el precio de mercado de cada servicio en un puerto: el precio bajo (P25), el del medio (P50, la mediana) y el alto (P75) de las tarifas registradas.',
+    steps: [
+      'Haga clic en «Benchmark».',
+      'En la caja «Type any port, city or place…» escriba el puerto y elíjalo. Si quiere, elija una capacidad en la lista (All capacities, Up to 8 pax, 9–16 pax, 17–35 pax, 36+ pax o Capacity not published).',
+      'Arriba verá una franja con el puerto, el país, el tipo de punto, las navieras que hacen escala y cuántos servicios hay (Port, Country, Point type, Cruise lines calling, Services benchmarked).',
+      'El gráfico «Rate ranges by service» muestra, por servicio, la barra del P25 al P75 y la marca de la mediana (P50). Haga clic en una fila para ver las tarifas individuales.',
+      'La tabla «All rates» da el detalle: Resource, Vehicle, Rate unit, Transfer distance, Language, Port day, Rates, P25 (USD), P50 (USD), P75 (USD) y P50 per hour, con un botón «Details». Para buscar un servicio escriba en «Filter services…».',
+      '«⬇ Export Excel» y «⬇ Export CSV» bajan la tabla. «Compare ports» lleva a «Side by side» para poner este puerto junto a otros.'
+    ],
+    tips: [
+      'Todos los precios están en dólares (USD).',
+      'Los precios del benchmark no se escriben nunca en los correos a proveedores.',
+      'Si aparece «No benchmark data yet», todavía no se han cargado los datos: los carga un admin en «Data».'
+    ] },
+  { key: 'mr:compare', title: 'Side by side', es: 'Comparar varios puertos lado a lado',
+    purpose: 'Compara las tarifas de varios puertos (hasta 4) en una sola tabla.',
+    steps: [
+      'Haga clic en «Side by side».',
+      'En «Add a port or place to compare…» escriba un puerto y elíjalo. Repita hasta tener los que necesita (máximo 4). Cada puerto queda como una etiqueta; la ✕ lo quita.',
+      'Si quiere, elija una capacidad en la lista. Marque «Only services every port has» para ver solo los servicios que existen en todos los puertos, y «Show origin and suppliers» para ver también el origen y los proveedores de las tarifas.',
+      'La tabla «Rates side by side» muestra la mediana (P50) de cada puerto, con su rango P25–P75 y el número de tarifas. El más barato lleva la marca «Cheapest»; en los demás se ve cuánto más caros son, por ejemplo «+12% vs cheapest».',
+      'Haga clic en una cifra para ver las tarifas individuales. «Filter services…» filtra la tabla, y «⬇ Export Excel» y «⬇ Export CSV» la bajan.'
+    ],
+    tips: [
+      'Todos los precios están en dólares (USD).'
+    ] },
+  { key: 'mr:suppliers', title: 'Suppliers', es: 'El directorio de proveedores',
+    purpose: 'Es la lista de proveedores (guías, conductores, buses, personal): dónde trabajan, en qué estado va el contacto con cada uno, sus cotizaciones y su historial.',
+    steps: [
+      'Haga clic en «Suppliers». Arriba verá la caja «Provider sign-up link» (el enlace de registro para proveedores) y debajo la lista.',
+      'Filtre la lista por lugar («Any place (type a port, city or region)…»), por «Category», por tipo de servicio (Any service, Transfers & vehicles, Guide, Staff), por estado (New, Contacted, Quoted, Negotiating, Selected, Discarded), por cómo se agregó (Found by AI, Added by hand, Imported (OTA listings), Provider sign-up) o por contrato de NetSuite («With a NetSuite contract» y «Without a contract»). También puede escribir en «Search name, contact, notes…».',
+      'La tabla muestra Supplier, Port, Country, Category, Status, Owner, Contact, Quotes y Updated. Si hay más de 100, use «← Previous» y «Next →».',
+      'Para agregar un proveedor, haga clic en «+ New supplier», llene los datos (el nombre es obligatorio) y haga clic en «Create supplier».',
+      'Haga clic en una fila para abrir la ficha del proveedor. Allí puede cambiar sus datos («Save changes»), cambiar el estado («Update status»), anotar un contacto («Log a contact»: canal Email, Phone, WhatsApp, Web form o Meeting, más una nota) y guardar una cotización («Add a quote» y «Save quote»).',
+      'Para escribirle al proveedor, use «✉ Email draft»: elija los servicios y haga clic en «Create draft». Después use «Copy message» o «Open in my mail program», envíe el correo usted mismo y haga clic en «I sent it: log the contact».',
+      '«✨ Find with AI» abre «AI search» con el lugar que tiene en el filtro. «⬇ Export Excel» baja la lista con los filtros que tenga puestos.',
+      'La caja «Provider sign-up link»: «Copy link» copia el enlace para enviarlo a empresas de servicios en tierra, «Open the page ↗» abre el formulario y «Review sign-ups» lleva a «Provider sign-ups». El admin tiene además el botón «Settings» (correo de contacto, pausar los registros y borrar registros viejos).'
+    ],
+    tips: [
+      'El programa nunca envía el correo al proveedor: arma el texto y usted lo envía. El borrador no incluye precios del benchmark y no se puede crear si el proveedor está en la lista «Do not contact».',
+      'Los proveedores bloqueados llevan la marca «Do not contact»: no se les debe escribir.',
+      'Una cotización que viene de la IA queda marcada como no verificada. Abra la fuente, compruebe el precio y haga clic en «Confirm».',
+      'Los precios de las cotizaciones están en dólares (USD); si el proveedor cotizó en otra moneda, la ficha guarda también esa moneda.'
+    ] },
+  { key: 'mr:ai', title: 'AI search', es: 'Buscar proveedores nuevos con inteligencia artificial',
+    purpose: 'La IA busca en páginas públicas de internet proveedores (guías, conductores, buses, personal) en los lugares que usted elija. Usted revisa lo que encontró y pasa a «Suppliers» solo lo que le sirve.',
+    steps: [
+      'Haga clic en «AI search».',
+      'En «Places» agregue los lugares: escriba un puerto, una ciudad o una región en «Add a place: type a port, city or region…» y elíjalo; también puede pegar una lista. El máximo es 15 lugares.',
+      'En «Roles» marque uno o varios tipos de proveedor (por ejemplo Guides, Drivers, Transfers, Car rental, Vehicle charter (minivan / bus), Buses / coaches for large groups, Tour agencies, Pier staff / coordinator) o agregue uno propio. El máximo es 12.',
+      'Si busca buses, puede poner «Minimum seats» (de 5 a 100; por ejemplo 35 para un bus grande). También puede elegir idiomas (hasta 5).',
+      'En cuanto elige lugares y roles, el programa muestra debajo qué se buscó antes en cada lugar («Not searched yet» si nunca se buscó) y la línea de costo, por ejemplo «N searches needed · M left today». Mirar esto no gasta ninguna búsqueda de IA. Si lo que queda del día no alcanza, el botón «Find» queda apagado.',
+      'Haga clic en «Find»: busca solo los lugares que nunca se buscaron o que ya están viejos; los demás no se cobran de nuevo. Si todos los lugares ya se buscaron, la línea de costo dice «Already searched: nothing to pay for» y «Find» queda apagado: en ese caso use los botones que tiene cada lugar ya buscado, en su propia línea: «Show earlier results (free)» (los resultados anteriores, sin costo) y «New search for new providers (uses N AI searches)» (una búsqueda nueva, que sí gasta cuota).',
+      'Revise cada tarjeta: abra la fuente y compruebe los datos. «Add to suppliers» guarda al proveedor en «Suppliers» (o «Add with rates (N)» si trae tarifas). «Not relevant» lo descarta para ese lugar y no se vuelve a mostrar. Los ya guardados dicen «Added» y «Open supplier».',
+      '«⬇ Export these N results to Excel» baja los resultados. «Show N already in your directory» muestra también los que ya estaban en el directorio.'
+    ],
+    tips: [
+      'La búsqueda gasta una cuota diaria limitada: usa una búsqueda de IA por cada lugar (todos los roles de un lugar van juntos). Por eso no se gasta nada hasta que usted presione «Find» o «New search for new providers (uses N AI searches)»; «Show earlier results (free)» nunca gasta.',
+      'Nada se guarda ni se contacta hasta que usted presione «Add to suppliers».',
+      'Lo que encuentra la IA viene de páginas públicas y puede tener errores: abra siempre la fuente antes de contactar. Las tarifas que acepte quedan como cotizaciones «AI · unverified» hasta que una persona las confirme.',
+      'Las tarjetas con «Do not contact» o «Under contract» avisan que ese proveedor está bloqueado o que ya tiene contrato.',
+      'Si el programa tiene guardadas las dos claves de IA, aparece una elección de motor: «Claude», «Gemini» o «Both». Con «Both» cada lugar se busca dos veces (una por motor) y gasta el doble de la cuota.'
+    ] },
+  { key: 'mr:contracts', title: 'Contracts', es: 'Los contratos de compra de NetSuite',
+    purpose: 'Muestra las líneas de nuestros contratos de compra de NetSuite: proveedor, servicio, tarifa y vigencia. Sirve para consultar: aquí no se cambia ningún contrato.',
+    steps: [
+      'Haga clic en «Contracts».',
+      'Busque en «Search supplier, contract number, port, category…». Filtre por estado del contrato (Under contract now, Active, Pending approval, Starts later, Expired, Closed, Rejected o Any status) y por «Supplier of the app» (si el proveedor ya está o no en la aplicación).',
+      'La tabla muestra Supplier, Status, Contracts, Ports, Categories, Lines, In the app y un botón «Rates».',
+      'Haga clic en «Rates» para abrir las líneas del proveedor: Contract, Status, Port, Item, People, Hours, Rate (USD), USD / hour, Valid y Data check. Puede filtrar con «Filter by contract, port, item…» y bajar con «⬇ Export CSV». «Close» cierra la ventana.',
+      '«⬇ Export CSV» (arriba) baja la lista de proveedores con los filtros que tenga puestos.'
+    ],
+    tips: [
+      'Un contrato en «Pending approval» todavía no es una tarifa firmada.',
+      'La tarifa es el precio de toda la línea tal como está escrita en el contrato. El valor «USD / hour» solo se calcula cuando las horas del contrato son confiables.',
+      'Los contratos se cargan desde NetSuite (en forma automática, o por un admin en «Data»).'
+    ] },
+  { key: 'mr:quotes', title: 'Quotes', es: 'Los precios que nos cotizaron los proveedores',
+    purpose: 'Muestra las cotizaciones guardadas de un puerto y las compara con el precio de mercado (benchmark).',
+    steps: [
+      'Haga clic en «Quotes».',
+      'En «Pick a port or place to see its quotes…» escriba el puerto y elíjalo.',
+      'La tabla muestra Supplier, Service, Price, Versus benchmark (cuánto se aleja del precio de mercado), Valid until, Saved by y Date. Las cotizaciones que no son del equipo llevan una marca de origen (por ejemplo, de la IA).',
+      'Si una cotización viene de la IA, abra la fuente, compruebe el precio y haga clic en «Confirm». «Delete» borra una cotización (solo aparece cuando usted puede borrarla).',
+      'Cuando elige un puerto aparecen «⬇ Export Excel» y «⬇ Export CSV» para bajar la tabla.'
+    ],
+    tips: [
+      'Para guardar una cotización nueva, abra el proveedor en «Suppliers» y use «Add a quote»: aquí solo se consultan.',
+      'Si el puerto no tiene cotizaciones, la página lo dice: «No quotes for this port yet».'
+    ] },
+  { key: 'mr:signups', title: 'Provider sign-ups', es: 'Proveedores que se registraron ellos mismos',
+    purpose: 'Lista las empresas y personas que se registraron solas con el enlace público. Usted revisa cada registro y decide si pasa a «Suppliers».',
+    steps: [
+      'Haga clic en «Provider sign-ups».',
+      'Elija el estado en la lista (Pending, Approved, Rejected, Duplicate o All) o escriba en «Search company, contact, email, port…». «↻ Refresh» actualiza la lista.',
+      'La tabla muestra Provider, Services, Ports, Country, Contact, Received y Status. Haga clic en una fila para abrir el registro.',
+      'En el registro revise los datos y los proveedores parecidos que ya están en el directorio. En «Decision» revise los puertos y las categorías y haga clic en «Approve»: el programa crea los proveedores en «Suppliers», con origen «Provider sign-up» y estado «New».',
+      'Si no sirve, use «Reject…» (el motivo es obligatorio, de al menos 3 caracteres) o «Mark as duplicate…» (si ya existe en el directorio). «Reopen (back to pending)» devuelve a pendiente un registro rechazado o duplicado.'
+    ],
+    tips: [
+      'Al aprobar un registro el programa no envía nada al proveedor.',
+      'Si un proveedor pide que borren sus datos, el registro tiene el botón «Delete this provider’s details…» en la parte «Privacy».',
+      'El enlace para recibir registros está en la caja «Provider sign-up link» de «Suppliers».'
+    ] },
+  { key: 'mr:data', title: 'Data', es: 'Cargar los archivos que alimentan Market Research (solo admin)',
+    purpose: 'Solo el admin ve este módulo. Sirve para cargar el Excel que alimenta Market Research (puertos, tarifas y directorio de proveedores) y el Excel de contratos de NetSuite.',
+    steps: [
+      'Haga clic en «Data». Arriba hay cuadros que dicen cuánto hay cargado.',
+      'En la tarjeta «Import from Excel» elija el archivo en «Excel file» (.xlsx) y marque lo que quiere cargar: puertos, tarifas del benchmark o directorio de proveedores. «Individual rates» carga las tarifas una por una y tarda varios minutos.',
+      'Haga clic en «Start import». Se ve una barra de avance; el botón «Stop» detiene la carga.',
+      'En la tarjeta «Import NetSuite contracts» elija el archivo ERP_contratos.xlsx y haga clic en «Import contracts».',
+      'La tarjeta «Automatic import of the contracts» crea («Make a key») o apaga («Turn off») la llave con la que el computador de BI envía los contratos solos cada día hábil.'
+    ],
+    tips: [
+      'El archivo se lee en su navegador. No hay conexión en vivo con la base de datos: cuando el Excel cambie, hay que importarlo otra vez.',
+      'Cargar puertos o tarifas reemplaza lo que había. Cargar proveedores actualiza los que ya existen y conserva su estado, notas, contactos y cambios hechos a mano.',
+      'Cargar contratos reemplaza todas las líneas de contratos de la aplicación: un contrato que ya no esté en el archivo desaparece.',
+      'La llave de la importación automática se muestra una sola vez: si se pierde, hay que hacer una nueva.',
+      'Si queda el aviso de una importación sin terminar, use el botón «Finish it now».'
+    ] },
+  { key: 'ou:today', title: 'Today', es: 'La lista de tareas de hoy',
+    purpose: 'Es la lista diaria de personas a contactar. Los pasos de LinkedIn los hace usted a mano; solo los correos salen automáticamente.',
+    steps: [
+      'Haga clic en «Today». Arriba hay un anillo con los pasos que ya hizo hoy y la meta del día (por ejemplo «3» y «/ 10 today»; cuando la cumple dice «Goal reached»). Debajo, «Emails today» cuenta los correos enviados hoy frente al tope diario.',
+      'Con los botones de filtro («All» y uno por canal) puede ver solo un tipo de tarea. El admin puede cambiar entre «My tasks» y «Everyone’s tasks».',
+      'Tarea de LinkedIn: haga clic en «Open profile & copy message» (o «Copy message»), pegue el mensaje en LinkedIn, envíelo allá y vuelva a hacer clic en «Mark done».',
+      'Tarea de correo: puede cambiar el asunto («Subject») y el texto, y luego hacer clic en «Send now» (pide confirmación). El pie «Reply STOP…» se agrega solo.',
+      'Tarea manual («Task»): «Open profile», «Copy text» y «Mark done».',
+      'En cualquier tarea: «Skip» la salta; «They replied» (la persona respondió) detiene el resto de la secuencia y la marca como Replied (pide confirmación); «Pause» la pausa, y se reanuda en «Enrolled».'
+    ],
+    tips: [
+      'Si el mensaje tiene variables sin llenar, por ejemplo {first_name}, la pantalla avisa: revíselo antes de enviar.',
+      'El texto de una invitación de LinkedIn no puede pasar de 300 caracteres.',
+      'Un correo que usted no envíe sale solo más tarde, dentro del horario y del tope diario de «Outreach settings», con el texto original.',
+      'Con Ctrl+Enter se acciona el botón principal de la tarea.',
+      'Cuando no queda nada pendiente aparece «All caught up».'
+    ] },
+  { key: 'ou:sequences', title: 'Sequences', es: 'Los planes de mensajes',
+    purpose: 'Una secuencia es un plan de mensajes: los pasos (invitación de LinkedIn, mensaje, correo) y los días de espera entre ellos. Es una plantilla del equipo: todos la pueden usar, pero solo su dueño o un admin puede cambiarla.',
+    steps: [
+      'Haga clic en «Sequences».',
+      'Para crear una, haga clic en «+ New sequence», o en «New from template…» y elija una plantilla («Talent outreach (ES)» o «Candidate outreach (EN)»).',
+      'Escriba el nombre («Name»), el idioma de los mensajes («Language of the messages»: Spanish o English) y una descripción.',
+      'Agregue los pasos con «+ Add a step» (máximo 8). En cada paso elija el canal: «LinkedIn invitation note (by hand)», «LinkedIn message (by hand)», «Email (automatic)» o «Task (by hand)». El primer paso empieza de inmediato (su campo «Starts» dice «immediately»); en los siguientes elija los días de espera («Wait (days)») después de completar el paso anterior.',
+      'Escriba el texto de cada paso. Los botones de variables ({first_name}, {name}, {headline}, {location}, {title}, {area}, {your_name}, {your_first_name}, {booking_link}, {company}) ponen los datos de cada persona. Con «Preview with» ve cómo queda con una persona real.',
+      'Use ↑ y ↓ para cambiar el orden de los pasos y ✕ para quitar uno. Cuando termine, haga clic en «Save sequence» (o en «Cancel»).',
+      'En cada tarjeta de la lista hay «Add people», «Edit», «Duplicate» y «Archive» (o «Restore»). «Show archived (N)» muestra las archivadas.',
+      'Con «Add people» (o «Add to sequence…» en Sourcing) elija la secuencia: el primer paso queda listo de inmediato en «Today». Se saltan las personas que ya respondieron antes, las que están en «Do not contact» y las que ya están en una secuencia.'
+    ],
+    tips: [
+      'Si cambia los pasos de una secuencia que ya tiene personas, el programa pregunta «Change the steps?». Cambiar solo los textos o los días de espera no tiene problema.',
+      'Mientras haya un borrador sin guardar, el menú dice «Sequences (draft)».',
+      'LinkedIn siempre es a mano: el programa solo prepara el texto. Solo los correos salen automáticamente.'
+    ] },
+  { key: 'ou:enrolled', title: 'Enrolled', es: 'Las personas que están en una secuencia',
+    purpose: 'Muestra quiénes están en una secuencia y en qué paso va cada uno.',
+    steps: [
+      'Haga clic en «Enrolled».',
+      'Filtre con los botones de estado («All», Active, Paused, Replied, Finished, Stopped y Meeting booked) y busque en la caja de búsqueda. El admin puede cambiar entre «My people» y «Everyone’s people».',
+      'La tabla muestra Person, Sequence, Status, Step, Next due y Last action.',
+      'En cada fila hay botones según el estado: «Pause», «Resume», «Replied» y «Stop».',
+      'Para varias personas a la vez, márquelas y use la barra de arriba: «Pause», «Resume», «They replied» y «Stop». «Clear» quita la selección.'
+    ],
+    tips: [
+      '«Stop» no se puede deshacer: esa persona no vuelve a la secuencia.',
+      'Para agregar personas, selecciónelas en «Sourcing», pestaña «Pipeline», y use «Add to sequence».'
+    ] },
+  { key: 'ou:settings', title: 'Outreach settings', es: 'La meta diaria y el horario de los correos',
+    purpose: 'Fija su meta diaria, cuántos correos salen por día y en qué horario.',
+    steps: [
+      'Haga clic en «Outreach settings».',
+      'En «Daily goal (steps)» ponga cuántos pasos quiere hacer por día (de 1 a 60).',
+      'En «Emails per day» ponga el máximo de correos automáticos por día (de 1 a 50).',
+      'Elija el horario («Emails go out from … until …») y los días de la semana (Mon a Sun).',
+      'Haga clic en «Save settings».'
+    ],
+    tips: [
+      'La tarjeta «How it works» lo explica: nada se automatiza en LinkedIn; solo los correos salen solos, cada hora, dentro del horario y de los días elegidos, y nunca por encima del tope diario.',
+      'En cada ciclo salen como máximo 10 correos y uno por persona. Un envío que falla se reintenta hasta 3 veces.',
+      'Cada correo termina con «Reply STOP and we will not contact you again». No se escribe a quien ya respondió, fue descartado, está en «Do not contact» o ya tiene una reunión agendada.'
+    ] },
+  { key: 'catalog', title: 'Test catalog', es: 'Los módulos de prueba disponibles',
+    purpose: 'Es una lista para consultar: muestra los módulos de prueba que se pueden combinar para cada candidato. Los módulos prácticos usan herramientas o simuladores reales.',
+    steps: [
+      'Haga clic en «Test catalog».',
+      'Verá la tabla de módulos por nivel, con el número de preguntas, los minutos y el formato de cada uno.',
+      'Use esta lista para decidir qué módulos marcar cuando invite a un candidato en «Invite candidate».'
+    ],
+    tips: [
+      'Aquí solo se consulta: no se cambia nada.'
+    ] },
+  { key: 'vendors', title: 'Contracted suppliers', es: 'Proveedores con contrato en NetSuite y lista de no contactar',
+    purpose: 'Muestra los proveedores que tienen un contrato de compra en NetSuite y permite bloquear a los que no se deben contactar. No muestra precios ni datos de contacto.',
+    steps: [
+      'Haga clic en «Contracted suppliers».',
+      'Busque en «Search supplier, contract number, port, country…». Filtre por estado del contrato y por bloqueo («Blocked or not», «Only blocked» y «Only not blocked»).',
+      'La tabla muestra Supplier, Contract (el estado), Contract numbers, Ports, Countries y «Do not contact».',
+      'Para bloquear a un proveedor haga clic en «Block»: se abre una ventana donde puede escribir el motivo (es opcional) y confirmar.',
+      'Para desbloquear haga clic en «Unblock» y confirme: la ventana lista las entradas que saldrán de la lista.',
+      '«⬇ Export CSV» baja la lista con los filtros que tenga puestos.'
+    ],
+    tips: [
+      'Bloquear pone el nombre en la lista «Do not contact» que comparten Sourcing y Outreach. No cambia el contrato de NetSuite.',
+      'Una persona o prospecto que tenga exactamente ese nombre sale del pipeline de Sourcing y sus secuencias activas de Outreach terminan para siempre. Un correo o un enlace distinto de la empresa sigue pudiendo contactarse: agréguelos en «Sourcing», pestaña «Do not contact».',
+      'Si ve «Blocked by another entry», el bloqueo viene de otra entrada (un correo, un enlace o un nombre parecido): quítela en «Sourcing», pestaña «Do not contact». «Cannot block here» aparece cuando el nombre parece un correo o un enlace.',
+      'Al desbloquear, las secuencias de Outreach que terminaron por el bloqueo no vuelven a empezar.'
+    ] },
+  { key: 'team', title: 'Team', es: 'Las personas que pueden entrar (solo admin)',
+    purpose: 'Solo el admin ve este módulo. Muestra quién puede entrar a la consola y con qué rol, y permite crear cuentas nuevas o dejarlas sin acceso.',
+    steps: [
+      'Haga clic en «Team». Verá la tabla con Person, Username, Role y Status. Para buscar, escriba en «Search name, email, username or role…».',
+      'Para crear una cuenta, use la tarjeta «Add a team member»: escriba «Full name» y «Email» y elija el «Role»: HR, Admin o Procurement.',
+      'Marque «Email the credentials to this person» si quiere que la contraseña le llegue por correo. Haga clic en «Create account».',
+      'Para dejar sin acceso a alguien, use «Deactivate» en su fila (pide confirmación). «Activate» lo habilita otra vez. Su propia fila dice «You».'
+    ],
+    tips: [
+      'La contraseña se crea al azar y se muestra una sola vez, cuando se crea la cuenta: guárdela en ese momento.',
+      '«HR» es el rol de RRHH y «Procurement» es el rol de Compras.'
+    ] },
+  { key: 'settings', title: 'Settings', es: 'Ajustes generales (solo admin)',
+    purpose: 'Solo el admin ve este módulo. Guarda el logo, el correo de RRHH, la calificación con IA y las claves del programa.',
+    steps: [
+      'Haga clic en «Settings».',
+      'En la parte de arriba puede subir el logo de la empresa («Remove logo» lo quita), escribir «HR email (receives every result)» y «Assessment URL (sent to candidates)», y marcar «Webcam required to start».',
+      'En «AI grading» elija el «AI provider» (Claude o Gemini), pegue las claves («Anthropic API key» y «Gemini API key») y el modelo («AI model»). Haga clic en «Save settings».',
+      'La tarjeta «AI usage (estimate)» muestra una estimación del uso de la IA; «Refresh» la actualiza.',
+      'La tarjeta «Change admin password» cambia la contraseña del admin.',
+      'La tarjeta «Hiring documents folder» define la carpeta de Drive donde se guardan los documentos de los candidatos («Use this folder»; «Reset to a new default folder» crea una carpeta nueva).'
+    ],
+    tips: [
+      'Las claves de IA son secretas: no las comparta.'
+    ] },
+  { key: 'manual', title: 'Manual', es: 'Esta guía',
+    purpose: 'Es esta guía: explica cada módulo del menú. Usted ve solo los módulos que su rol puede abrir.',
+    steps: [
+      'Haga clic en «Manual» (al final del menú).',
+      'Use el índice de arriba: cada botón lo lleva a la explicación de un módulo, y «↑ Índice» de cada sección vuelve al índice.'
+    ],
+    tips: [
+      'Los nombres de botones y campos se escriben entre « » tal como aparecen en pantalla (en inglés).'
+    ] }
+];
+
+const MANUAL_INTRO = [
+  'Esta aplicación se maneja desde el menú de la izquierda. Cada elemento del menú es una página (un módulo): haga clic en uno y su página se abre a la derecha.',
+  'El menú tiene títulos (Workspace, Market Research, Outreach, Tools y Help) que agrupan los módulos de un mismo trabajo. Usted ve solo los módulos que su rol puede abrir; si algo no está en su menú, es porque su rol no lo usa (vea la tabla de abajo).',
+  'El módulo que está abierto se ve con fondo azul. Cuando pasa el mouse por encima de otro, ese se ve con un fondo gris suave: solo le avisa que puede hacer clic.',
+  'Abajo, a la izquierda, bajo el menú, están su nombre y dos botones: «Password» cambia su contraseña y «Sign out» cierra su sesión.',
+  'La aplicación está en inglés. Este Manual está en español, y los nombres de los botones y de los campos se escriben entre « » tal como aparecen en pantalla.'
+];
+
+/* the table "Quién puede usar qué": the cells come from mrTabAllowed, so the table can never say something the app does not do */
+const MANUAL_ROLES = [['admin', 'Admin'], ['procurement', 'Compras'], ['hr', 'RRHH']];
+const MANUAL_GROUPS = [
+  ['Workspace: Overview, Candidates, Careers, Hiring, Invite candidate, Meetings, Sourcing', ['dash', 'cands', 'careers', 'hiring', 'new', 'meetings', 'sourcing']],
+  ['Market Research: Search offers, Map, Benchmark, Side by side, Suppliers, AI search, Contracts, Quotes, Provider sign-ups', ['mr:search', 'mr:map', 'mr:benchmark', 'mr:compare', 'mr:suppliers', 'mr:ai', 'mr:contracts', 'mr:quotes', 'mr:signups']],
+  ['Market Research: Data (cargar los archivos)', ['mr:data']],
+  ['Outreach: Today, Sequences, Enrolled, Outreach settings', ['ou:today', 'ou:sequences', 'ou:enrolled', 'ou:settings']],
+  ['Tools: Test catalog, Contracted suppliers', ['catalog', 'vendors']],
+  ['Tools: Team, Settings', ['team', 'settings']],
+  ['Help: Manual', ['manual']]
+];
+const manualRoleName = role => { const r = MANUAL_ROLES.find(x => x[0] === role); return r ? r[1] : ''; };
+const manualId = key => 'man-' + String(key).replace(/[^a-z0-9]+/gi, '-');
+function manualCan(role, keys) { const n = keys.filter(k => mrTabAllowed(role, k)).length; return n === keys.length ? 'Sí' : n ? 'En parte' : 'No'; }
+/* the sections a role may read: the modules of its menu (mrSideFor), in the order of the menu, each with the section of the menu it belongs to; a module without text, or a text without module, is left out */
+function manualSections(role, list) {
+  const src = Array.isArray(list) ? list : MANUAL;
+  return mrSideFor(role).map(m => ({ m: m, s: src.find(x => x && x.key === m.key) })).filter(x => x.s).map(x => Object.assign({}, x.s, { section: x.m.section }));
+}
+/* everything under the title of the page, as HTML; every text goes through esc() (list = the sections to draw, intro = the paragraphs of the intro: the manual itself when they are left out) */
+function manualHtml(role, list, intro) {
+  const secs = manualSections(role, list), li = a => (a || []).map(t => '<li>' + esc(t) + '</li>').join('');
+  let idx = '', last = '';
+  secs.forEach(s => {
+    if (s.section !== last) { if (last) idx += '</div></div>'; last = s.section; idx += '<div class="man-idxs"><b>' + esc(s.section) + '</b><div style="display:flex;gap:6px;flex-wrap:wrap">'; }
+    idx += '<button type="button" class="btn sm" data-man="' + esc(s.key) + '">' + esc(s.title) + '</button>';
+  });
+  if (last) idx += '</div></div>';
+  const who = '<div class="tbl-wrap"><table class="list man-tbl"><thead><tr><th>Módulos</th>' + MANUAL_ROLES.map(r => '<th class="man-c">' + esc(r[1]) + '</th>').join('') + '</tr></thead><tbody>' +
+    MANUAL_GROUPS.map(g => '<tr><td>' + esc(g[0]) + '</td>' + MANUAL_ROLES.map(r => '<td class="man-c">' + esc(manualCan(r[0], g[1])) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+  return '<div class="card man-intro" id="manIntro">' + (Array.isArray(intro) ? intro : MANUAL_INTRO).map(p => '<p>' + esc(p) + '</p>').join('') + '</div>' +
+    '<div class="card man-who" id="manWho"><h3>Quién puede usar qué</h3><p class="hint">«Sí» quiere decir que el rol puede abrir ese módulo; «No», que no lo ve en su menú.</p>' + who + '</div>' +
+    '<nav class="card man-idx" id="manIdx" aria-label="Índice del manual"><h3 tabindex="-1">Índice</h3>' +
+      (secs.length ? '<p class="hint">' + esc('Estos son los módulos que usted puede abrir' + (manualRoleName(role) ? ' con el rol ' + manualRoleName(role) : '') + '. Haga clic en uno para ir a su explicación.') + '</p>' + idx : '<p class="muted">Su rol no tiene módulos para abrir.</p>') + '</nav>' +
+    secs.map(s => { const id = manualId(s.key);
+      return '<section class="card man-sec" id="' + id + '" aria-labelledby="' + id + '-t"><div class="man-top"><span class="chip">' + esc(s.section) + '</span><button type="button" class="btn sm ghost" data-man-top="1">↑ Índice</button></div>' +
+        '<h3 id="' + id + '-t" tabindex="-1">' + esc(s.title) + '</h3><p class="muted man-es">' + esc(s.es) + '</p>' +
+        '<h4>Para qué sirve</h4><p>' + esc(s.purpose) + '</p><h4>Paso a paso</h4><ol>' + li(s.steps) + '</ol>' +
+        (s.tips && s.tips.length ? '<h4>Tenga en cuenta</h4><ul>' + li(s.tips) + '</ul>' : '') + '</section>'; }).join('');
+}
+/*MANUAL-PURE-END*/
+
+async function renderManual(body, live = () => true) {
+  if (typeof mrSideSync === 'function') mrSideSync();   // the menu lights "Manual" (renderAdmin lights only the button whose key is the tab it draws)
+  body.onclick = body.onkeydown = body.oninput = body.onchange = null;   // #admBody is shared by every page: nothing of the page before stays wired
+  body.innerHTML = phead('Manual', 'Guía paso a paso de cada módulo del menú de la izquierda.', '') + '<div class="man" id="manRoot">' + manualHtml(S.role) + '</div>';
+  const root = $('#manRoot', body); if (!root) return;
+  const go = (target, head) => { if (!target) return; if (target.scrollIntoView) target.scrollIntoView({ block: 'start' }); if (head && head.focus) { try { head.focus({ preventScroll: true }); } catch (e) { head.focus(); } } };   // the keyboard follows the page: the focus goes to the heading it scrolled to
+  root.onclick = e => {   // buttons, not links: the app uses the address hash for its own deep links
+    const b = e.target && e.target.closest ? e.target.closest('[data-man],[data-man-top]') : null; if (!b) return;
+    if (b.hasAttribute('data-man-top')) { const ix = $('#manIdx', root); go(ix, ix && $('h3', ix)); return; }
+    const sec = $('#' + manualId(b.dataset.man), root); go(sec, sec && $('h3', sec));
+  };
+  const h = $('.phead h2', body); if (h && live() && body.isConnected) { h.setAttribute('tabindex', '-1'); h.focus(); }
 }
 /*SOURCING-END*/
 boot();
